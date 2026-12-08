@@ -1,0 +1,355 @@
+# Lookout
+
+**Keep watch over your Git repositories.**
+
+Lookout is a planned native macOS menu bar application that monitors local Git repositories and tells you when your work needs attention. Point it at one or more directories, such as `~/Sites` or `~/Developer`, and it will discover repositories recursively, check their working trees and compare their current branches with their remote upstream branches.
+
+Whether you have forgotten to commit a change, left commits unpushed or need to pull updates made on another Mac, Lookout aims to make it visible at a glance.
+
+[![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)](https://github.com/matthewjrallen/lookout) [![Swift](https://img.shields.io/badge/language-Swift-orange)](https://www.swift.org/) [![Status](https://img.shields.io/badge/status-in%20development-blue)](https://github.com/matthewjrallen/lookout) [![Releases](https://img.shields.io/github/v/release/matthewjrallen/lookout?include_prereleases&label=release)](https://github.com/matthewjrallen/lookout/releases)
+
+[Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
+
+> **Development status:** Lookout is in the planning stage. The first target release is `0.0.1`. The features and distribution arrangements described below are planned, not yet implemented. Roadmap versions may change as development progresses.
+
+## Why Lookout?
+
+Working across multiple repositories and computers makes it easy to lose track of what has been committed, pushed or pulled. Opening each project just to run `git status` is repetitive, and a local status check alone cannot reliably tell you whether new commits exist on a remote server.
+
+Lookout is designed to solve that problem with a lightweight, always-available overview. It complements existing tools such as VS Code, Terminal and [Dockyard](https://github.com/matthewjrallen/dockyard), rather than replacing them or becoming a full Git client.
+
+## Core features
+
+- **Automatic discovery** — scan multiple selected directories recursively and discover new repositories as they appear.
+- **Working tree monitoring** — detect staged, unstaged and untracked files.
+- **Remote awareness** — fetch remote references and identify commits waiting to be pushed or pulled.
+- **Branch information** — show the current branch, upstream and synchronisation state.
+- **Menu bar overview** — see how many unique repositories need attention without opening a window.
+- **Configurable refresh** — automatic checks and a manual refresh option.
+- **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
+- **Automatic updates** — receive signed application updates through Sparkle from the first release.
+
+## Repository statuses
+
+| Indicator | Status | Meaning |
+| :---: | --- | --- |
+| ✓ | Up to date | Working tree is clean and the branch matches its upstream at the last successful check. |
+| ● | Uncommitted changes | Staged, unstaged or untracked changes exist. |
+| ↑ | Ahead | Local commits have not been pushed to the upstream branch. |
+| ↓ | Behind | Upstream commits are not present in the local branch. |
+| ↑↓ | Diverged | Local and upstream branches contain different commits. |
+| — | No upstream | The current branch has no configured upstream, or no remote is configured. |
+| ! | Conflict / operation in progress | A merge, rebase or other Git operation requires attention. |
+| ? | Remote status unknown | Remote checking failed or has not yet succeeded. |
+| ◷ | Remote status stale | Previously fetched information may no longer reflect the remote. |
+| ⏸ | Paused | Monitoring is disabled for this repository. |
+
+A repository can have multiple simultaneous statuses, such as uncommitted changes and unpushed commits. Statuses will use text and symbols as well as colour for accessibility. Some advanced statuses will arrive in later milestones.
+
+## How it works
+
+1. Add a directory to monitor in Lookout's settings.
+2. Lookout discovers Git repositories within the directory and its subdirectories.
+3. Local checks inspect each repository's working tree and current branch.
+4. Periodic remote fetches refresh remote-tracking references, enabling ahead/behind comparisons against the configured upstream.
+5. The menu bar indicator and repository list update to highlight projects that need attention.
+6. Open a repository in your preferred development tool to continue working.
+
+The initial default intervals are proposed as **30 seconds for local checks** and **5 minutes for remote checks**. Separate configurable intervals and event-driven monitoring are planned as the monitoring engine matures.
+
+Remote fetching is not the same as pulling: it updates local Git metadata but does not merge or rebase the working branch. A failed fetch must never be interpreted as proof that a repository is up to date. Lookout will retain the last successful remote check time and show stale or unknown status as appropriate.
+
+## Installation
+
+No installer is available yet. Once the first release is published:
+
+1. Visit the [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) page.
+2. Download the latest Lookout `.dmg` for your Mac.
+3. Open the disk image and drag `Lookout.app` into Applications.
+4. Launch Lookout and locate its icon in the macOS menu bar.
+5. Open Settings and choose the directories you want to monitor.
+
+### System requirements
+
+- macOS — minimum supported version to be confirmed before the first release.
+- A working Git installation (for example, through Apple's Command Line Tools).
+- Existing Git credentials or SSH configuration for repositories that require authentication.
+- Internet access for remote monitoring and application updates; local checks should work offline.
+
+Apple Silicon and Intel compatibility will be documented once the build and testing targets are established. Apple Developer ID signing and notarisation status will be stated in the release notes; Sparkle update signing is not a replacement for them.
+
+## Roadmap
+
+Lookout will be developed in incremental milestones. Every milestone below is planned; checkboxes will be updated as features are implemented and verified.
+
+| Version | Milestone |
+| --- | --- |
+| [0.0.1](#001--core-application-and-automatic-updates) | Core application and automatic updates |
+| [0.0.2](#002--discovery-and-monitoring-reliability) | Discovery and monitoring reliability |
+| [0.1.0](#010--developer-workflow) | Developer workflow |
+| [0.2.0](#020--repository-inspector) | Repository inspector |
+| [0.3.0](#030--git-quick-actions) | Git quick actions |
+| [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
+| [0.5.0](#050--branch-intelligence) | Branch intelligence |
+| [0.6.0](#060--github-integration) | GitHub integration |
+| [0.7.0](#070--personalisation-and-organisation) | Personalisation and organisation |
+| [0.8.0](#080--repository-health-and-insights) | Repository health and insights |
+| [0.9.0](#090--developer-ecosystem-integration) | Developer ecosystem integration |
+| [1.0.0](#100--stable-public-release) | Stable public release |
+
+### 0.0.1 — Core application and automatic updates
+
+The minimum viable application, with a reliable distribution and update pipeline from day one.
+
+- [ ] Native SwiftUI/AppKit menu bar interface with light and dark mode support.
+- [ ] Add, remove and persist multiple monitored root directories.
+- [ ] Recursively discover Git repositories and find newly created repositories on subsequent scans.
+- [ ] Deduplicate repositories discovered through overlapping directories.
+- [ ] Display current branch and staged, unstaged and untracked change counts.
+- [ ] Detect ahead, behind and diverged states against the configured upstream.
+- [ ] Handle missing upstreams, failed fetches and unknown remote status without misleading indicators.
+- [ ] Configurable automatic refresh and manual refresh; display last successful check.
+- [ ] Menu bar attention count and compact repository list.
+- [ ] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
+- [ ] Persist preferences across launches and updates.
+- [ ] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
+- [ ] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
+- [ ] Build a drag-and-drop DMG and publish the first GitHub pre-release.
+- [ ] Establish repeatable build, test, release and appcast publishing workflows.
+- [ ] Verify an installed build can discover and install a higher-build-number signed test update, retaining its settings.
+
+### 0.0.2 — Discovery and monitoring reliability
+
+Make background monitoring fast, resilient and efficient across large project folders.
+
+- [ ] Configurable ignored directories and individual repository exclusions.
+- [ ] Sensible default exclusions, such as `node_modules`, `vendor` and `.ddev`, with overrides.
+- [ ] Support nested repositories, Git worktrees and submodules; distinguish separate working trees.
+- [ ] Handle moved, deleted, inaccessible and overlapping directories gracefully.
+- [ ] Avoid symlink loops and unnecessary directory traversal.
+- [ ] Separate local and remote refresh intervals.
+- [ ] File-system event monitoring with debouncing and periodic reconciliation.
+- [ ] Bound concurrent Git operations and enforce timeouts.
+- [ ] Handle offline mode, authentication failures and remote errors with backoff.
+- [ ] Refresh after wake and resume from sleep without flooding the network.
+- [ ] Launch at login and per-repository pause controls.
+
+### 0.1.0 — Developer workflow
+
+Make Lookout a useful everyday entry point for development projects.
+
+- [ ] Open repositories in VS Code, Finder and a preferred terminal application.
+- [ ] Open remote repository pages in the default browser.
+- [ ] Recognise common GitHub, GitLab and Bitbucket remote URL formats.
+- [ ] Search, filter and sort repositories by name, status and activity.
+- [ ] Pin favourite repositories and group by monitored root.
+- [ ] Collapse or hide repositories that are up to date.
+- [ ] Global keyboard shortcut to open Lookout.
+- [ ] Copy repository paths and remote URLs.
+
+### 0.2.0 — Repository inspector
+
+Provide more context without requiring a separate Git client.
+
+- [ ] Expanded repository details and changed-file lists.
+- [ ] Read-only diffs for staged and unstaged changes.
+- [ ] Recent commit history with author, date, hash and message.
+- [ ] Lists of incoming and outgoing commits.
+- [ ] Remote URLs, tracking branch and last commit/fetch timestamps.
+- [ ] Copy file paths, commit hashes and branch names.
+- [ ] Clear error details and useful troubleshooting guidance.
+
+### 0.3.0 — Git quick actions
+
+Introduce explicit, user-initiated Git operations with conservative safeguards.
+
+- [ ] Fetch, fast-forward-only pull and standard push for individual repositories.
+- [ ] Fetch all monitored repositories.
+- [ ] Preview and confirm eligible bulk pull and push operations.
+- [ ] Check repository state and upstream configuration before write operations.
+- [ ] Skip unsafe or ineligible repositories and explain why.
+- [ ] Progress, cancellation where safe, results and a local operation log.
+- [ ] Refresh repository status after each operation.
+
+No automatic pulls or pushes, force pushes, hard resets or automatic discarding of changes.
+
+### 0.4.0 — Notifications and reminders
+
+Help prevent forgotten changes, particularly at the end of the working day.
+
+- [ ] Notify when incoming commits are detected.
+- [ ] Remind users about unpushed commits or uncommitted changes after a configurable interval.
+- [ ] Configurable end-of-day repository summary (for example, 4:55 pm on weekdays).
+- [ ] Per-repository notification preferences and snooze options.
+- [ ] Working hours, quiet periods and duplicate notification suppression.
+- [ ] Open the relevant repository when a notification is selected.
+
+### 0.5.0 — Branch intelligence
+
+Improve awareness of local and remote branch states.
+
+- [ ] Display local and remote branches.
+- [ ] Identify stale branches and deleted remote tracking branches.
+- [ ] Detect detached HEAD, merges, rebases and conflicts in detail.
+- [ ] Compare the current branch against the configured default branch.
+- [ ] Display stash counts and stash information.
+- [ ] Safely switch branches after checking for potential conflicts with local changes.
+
+### 0.6.0 — GitHub integration
+
+Bring GitHub project activity into Lookout while keeping core Git monitoring provider-independent.
+
+- [ ] Optional authentication through GitHub CLI or a securely stored token.
+- [ ] Display pull requests, review status and associated local branches.
+- [ ] Display GitHub Actions workflow results and highlight failures.
+- [ ] Show open issue counts and quick links to issues, milestones, releases and pull requests.
+- [ ] Detect merged pull requests associated with local branches.
+- [ ] Support public and authorised private repositories.
+- [ ] Cache API responses and respect rate limits; remain usable without GitHub authentication.
+
+### 0.7.0 — Personalisation and organisation
+
+Make the interface adaptable to different workflows.
+
+- [ ] Custom repository names, icons and colours.
+- [ ] Custom groups and tags.
+- [ ] Alternative menu bar icon styles and optional attention counts.
+- [ ] Accessible status colours and appearance themes inspired by Dockyard.
+- [ ] Per-repository monitoring intervals.
+- [ ] Compact and expanded display modes.
+- [ ] Import and export preferences without exporting credentials.
+
+### 0.8.0 — Repository health and insights
+
+Offer a broader view of development activity without turning Lookout into a project management application.
+
+- [ ] Identify inactive repositories and reduce their check frequency where appropriate.
+- [ ] Show repository disk usage and highlight unusually large Git metadata directories.
+- [ ] Highlight repositories missing remotes or upstreams.
+- [ ] Show commit activity over time.
+- [ ] Track how long repositories have remained out of sync.
+- [ ] Repository health overview and exportable status reports.
+
+### 0.9.0 — Developer ecosystem integration
+
+Connect Lookout with other local tools and workflows.
+
+- [ ] Integrate with Dockyard to identify corresponding DDEV projects.
+- [ ] Deep links between the two applications where supported.
+- [ ] Custom URL scheme and command-line interface for status queries.
+- [ ] Apple Shortcuts integration.
+- [ ] Explicitly configured, user-initiated repository commands.
+- [ ] Optional full-window dashboard for large repository collections.
+
+### 1.0.0 — Stable public release
+
+Polish the application and establish a dependable stable update channel.
+
+- [ ] Complete performance, memory and energy efficiency review.
+- [ ] Accessibility and keyboard navigation audit.
+- [ ] Comprehensive regression testing of supported Git states and operations.
+- [ ] Refined onboarding, interface and documentation.
+- [ ] Confirm supported macOS versions and hardware architectures.
+- [ ] Apple Developer ID signing and notarisation, subject to certificate availability.
+- [ ] Verify stable and pre-release update channels and upgrade paths.
+- [ ] Promote a tested release to the stable channel.
+
+## Automatic updates and release engineering
+
+[Sparkle](https://sparkle-project.org/) is a first-release requirement, not a future milestone. Once configured, Lookout will check for updates over HTTPS, verify their authenticity and install them without requiring users to manually download each DMG.
+
+| Resource | Planned location |
+| --- | --- |
+| Source code | [GitHub repository](https://github.com/matthewjrallen/lookout) |
+| Download archives | [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) |
+| Sparkle update feed | `https://matthewjrallen.github.io/lookout/appcast.xml` |
+| Public verification key | Embedded in `Lookout.app` as `SUPublicEDKey` |
+| Archive verification signature | Published in `appcast.xml` as `sparkle:edSignature` |
+| Optional human-readable checksums | `SHA256SUMS.txt` attached to each release |
+
+The appcast URL is reserved for the planned setup; it is not claimed to be live yet. Sparkle's verification material is the public key embedded in the app and the signature in the hosted appcast. A checksum file is useful for manual verification but does not replace Sparkle's cryptographic signature. Where supported by the chosen Sparkle version, use signed feeds and release notes as well.
+
+### Release channels
+
+- **Stable:** only releases explicitly approved for stable distribution.
+- **Pre-release:** opt-in access to development builds and preview releases; initially the primary testing channel.
+
+Each development milestone and subsequent update is to be tagged (for example, `v0.0.1`) and published as a GitHub pre-release through the release workflow. Sparkle channel metadata must explicitly distinguish pre-release items from stable ones; a GitHub pre-release flag alone does not control Sparkle eligibility. The first development build should make the preview channel available by default, with a clearly labelled setting. A future stable release should default to the stable channel.
+
+### Release checklist
+
+1. Complete implementation, run tests and update the roadmap and changelog.
+2. Increment the marketing version and monotonically increasing build number.
+3. Build the `.app` bundle and package the distributable DMG.
+4. Apply Apple code signing and notarisation where available, before signing the final update archive.
+5. Generate the Sparkle EdDSA signature over the exact archive that will be distributed.
+6. Commit and push source changes; create a version tag and GitHub pre-release with release notes and download assets.
+7. Generate the appcast using Sparkle tooling, including version, channel, download URL, archive length and signature.
+8. Publish the updated feed and any referenced release notes or other update assets to GitHub Pages over HTTPS; preserve applicable stable entries.
+9. Validate the published XML, URL accessibility, archive size and signature; verify the signing identity remains consistent.
+10. Test update discovery and installation on an existing build, including settings preservation and pre-release eligibility.
+
+A release is not complete until its appcast is published and verified. If a required secret, build tool, repository permission or hosting configuration is missing, report the blocker rather than marking the release successful or publishing an unsigned replacement.
+
+### Signing key management
+
+Generate the Sparkle signing key once and retain the same signing identity across subsequent releases unless a supported key-rotation procedure is deliberately performed. Store the private key securely in macOS Keychain or an appropriately restricted CI secret, maintain a protected backup and never commit it, publish it to GitHub Pages or expose it in logs. Embed the corresponding public key in every distributed build. Any optional hosted public-key copy is informational, not a substitute for the embedded trust anchor.
+
+See the official [Sparkle documentation](https://sparkle-project.org/documentation/) and [publishing guide](https://sparkle-project.org/documentation/publishing/) for implementation details.
+
+## Development principles
+
+| Area | Intended approach |
+| --- | --- |
+| Language | Swift |
+| Interface | SwiftUI and AppKit, native macOS conventions |
+| Git | Installed Git executable, invoked directly with explicit arguments |
+| Monitoring | Background checks, bounded concurrency and file-system events |
+| Storage | Local settings and lightweight status cache |
+| Authentication | Existing Git credentials and SSH configuration |
+| Dependencies | Minimal; Sparkle for application updates |
+| Distribution | DMG, GitHub Releases and GitHub Pages |
+| Privacy | No Lookout account, telemetry or external analytics |
+| Pricing | Free to use; no subscription planned |
+
+Lookout will not assume that every branch is called `main`, every remote is called `origin` or every repository is hosted on GitHub. It will use the configured upstream when available and distinguish missing upstreams from successful synchronisation. Git output should be parsed using machine-readable formats rather than human-oriented output. Commands should not be constructed by interpolating repository paths into shell strings.
+
+Monitoring may update remote-tracking references through `git fetch`, but must never automatically change working files, stage, commit, merge, rebase, push or discard changes. Later Git quick actions must require deliberate user interaction and clear safeguards. Credentials and sensitive remote URL components must not be written to logs or exported reports. Repository contents remain local except for normal communication with configured Git remotes, explicit user actions and optional provider integrations.
+
+Build instructions will be added once the initial project structure and toolchain are established. The repository should maintain a `CHANGELOG.md` and an `AGENTS.md` describing recurring development, testing and release requirements.
+
+## Testing and quality
+
+The first release and subsequent milestones should be tested against temporary repositories and local test remotes, rather than modifying real development projects. Key regression scenarios include:
+
+- Clean, staged, unstaged and untracked working trees, including mixed states.
+- Ahead, behind and diverged branches; missing upstreams; failed remote fetches.
+- Newly created repositories, nested repositories, duplicate roots and unusual file paths.
+- Offline operation, slow commands, authentication failure and sleep/wake behaviour.
+- Concurrent refreshes, stale status handling and responsiveness of the menu bar.
+- Settings persistence, launch behaviour and successful signed updates.
+- Rejection of tampered update archives and correct update-channel filtering.
+- Safe handling of conflicts and ineligible bulk operations when quick actions are introduced.
+
+## Feedback and contributing
+
+Bug reports and feature suggestions are welcome via [GitHub Issues](https://github.com/matthewjrallen/lookout/issues). For bugs, include the Lookout version, macOS version, Git version, expected behaviour and steps to reproduce. Please redact private repository URLs, credentials and sensitive file paths from any logs or screenshots.
+
+The contribution workflow and licence will be established as the project develops. Public repository visibility does not by itself grant permission to redistribute or modify the code; see the licence once one is selected and published.
+
+## Related projects
+
+Lookout is part of a growing collection of focused macOS utilities by [Matthew Allen](https://github.com/matthewjrallen):
+
+- [Dockyard](https://github.com/matthewjrallen/dockyard) — manage local DDEV development environments.
+- Distil — SVG optimisation and editing.
+- Isolate — focus on the active application by hiding other windows.
+- Unmoor — remove unwanted macOS metadata from external drives before ejecting.
+
+## Acknowledgements
+
+Lookout is planned to use [Git](https://git-scm.com/) for repository operations and [Sparkle](https://sparkle-project.org/) for secure automatic updates. Additional third-party components and their licences will be credited as they are incorporated.
+
+---
+
+Built for macOS developers who want to spend less time checking repositories and more time working on them.
