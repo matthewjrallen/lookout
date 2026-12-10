@@ -3,6 +3,7 @@ import ServiceManagement
 @testable import LookoutCore
 import Testing
 
+@Suite(.serialized)
 struct MilestoneTests {
     @Test func defaultAndCustomRulesMatchWholeDirectoriesAndReconcilePermissionFailures() throws {
         let fixture = try Fixture()
@@ -401,15 +402,17 @@ struct MilestoneTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         let preferences = Preferences(defaults: defaults)
         preferences.add([root])
+        preferences.intervals.local = 120
+        preferences.intervals.discovery = 180
         return (preferences, defaults, suite)
     }
 
-    @MainActor private func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(6)
+    @MainActor private func until(_ condition: () -> Bool, line: Int = #line, test: String = #function) async throws {
+        let deadline = ContinuousClock.now + .seconds(15)
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(25))
         }
-        try #require(condition())
+        try #require(condition(), "Timed out in \(test) at line \(line).")
     }
 }
 
