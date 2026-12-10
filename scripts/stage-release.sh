@@ -15,8 +15,11 @@ build=$(plutil -extract CFBundleVersion raw "$project_plist")
 public_key=$(plutil -extract SUPublicEDKey raw "$project_plist")
 bundle_version=$(plutil -extract CFBundleShortVersionString raw "$project_plist")
 release_version() {
-    plutil -extract LookoutReleaseVersion raw "$1" 2>/dev/null ||
-        plutil -extract CFBundleShortVersionString raw "$1"
+    local version
+    if ! version=$(plutil -extract LookoutReleaseVersion raw "$1" 2>/dev/null); then
+        version=$(plutil -extract CFBundleShortVersionString raw "$1") || return
+    fi
+    printf '%s\n' "$version"
 }
 [[ "$version" == "$(release_version "$project_plist")" ]]
 [[ "$bundle_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]

@@ -5,8 +5,9 @@ cd "$(dirname "$0")/.."
 output=${LOOKOUT_OUTPUT_DIR:-dist}
 app="$output/Lookout.app"
 info="$app/Contents/Info.plist"
-version=$(plutil -extract LookoutReleaseVersion raw "$info" 2>/dev/null ||
-    plutil -extract CFBundleShortVersionString raw "$info")
+if ! version=$(plutil -extract LookoutReleaseVersion raw "$info" 2>/dev/null); then
+    version=$(plutil -extract CFBundleShortVersionString raw "$info")
+fi
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
 name="Lookout-$version.dmg"
 [[ ! -e "$output/$name" ]] || { echo "Preserving existing $output/$name." >&2; exit 1; }
