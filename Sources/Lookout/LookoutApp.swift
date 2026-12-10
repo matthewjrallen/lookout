@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hasUnknown = !monitor.gitAvailable || monitor.folders.contains {
             $0.availability == .unavailable || $0.availability == .partial
         } || monitor.repositories.contains {
-            $0.localIssue != nil || $0.remote.issue != nil || $0.remote.divergence == nil
+            $0.localIssue != nil || $0.remote.issue != nil || $0.remote.divergence == nil || $0.remote.needsRemoteCheck
         }
         let state = refreshing ? "checking" : count > 0 ? "attention" : hasUnknown ? "unknown" : "idle"
         button.image = Self.menuIcon(state)
@@ -177,6 +177,9 @@ enum AppInfo {
     static let repository = URL(string: "https://github.com/matthewjrallen/lookout")!
     static let releases = repository.appendingPathComponent("releases")
     static let issues = repository.appendingPathComponent("issues/new")
-    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—" }
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "LookoutReleaseVersion") as? String
+            ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—" }
 }

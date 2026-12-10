@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 tag=${1:?Pass the release tag}
 channel=${2:-prerelease}
-[[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+[[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
 [[ "$channel" == prerelease || "$channel" == stable ]]
 version=${tag#v}
 repo=matthewjrallen/lookout
@@ -13,9 +13,19 @@ feed=https://matthewjrallen.github.io/lookout/appcast.xml
 project_plist=Resources/Info.plist
 build=$(plutil -extract CFBundleVersion raw "$project_plist")
 public_key=$(plutil -extract SUPublicEDKey raw "$project_plist")
-[[ "$version" == "$(plutil -extract CFBundleShortVersionString raw "$project_plist")" ]]
+bundle_version=$(plutil -extract CFBundleShortVersionString raw "$project_plist")
+release_version() {
+    plutil -extract LookoutReleaseVersion raw "$1" 2>/dev/null ||
+        plutil -extract CFBundleShortVersionString raw "$1"
+}
+[[ "$version" == "$(release_version "$project_plist")" ]]
+[[ "$bundle_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+[[ "$version" == "$bundle_version" || "${version%.*}" == "$bundle_version" ]]
 [[ "$build" =~ ^[1-9][0-9]*$ ]]
-[[ "$(git rev-parse "$tag^{commit}")" == "$(git rev-parse HEAD)" ]]
+if [[ ${LOOKOUT_STAGE_ONLY:-} != 1 ]]; then
+    [[ "$(git rev-parse "$tag^{commit}")" == "$(git rev-parse HEAD)" ]]
+    git merge-base --is-ancestor HEAD origin/main
+fi
 
 output=${LOOKOUT_OUTPUT_DIR:-dist}
 mkdir -p "$output"
@@ -45,7 +55,7 @@ fi
 previous=$(release list --exclude-drafts --limit 1000 --json tagName | python3 -c '
 import json, re, sys
 tags = [item["tagName"] for item in json.load(sys.stdin)
-        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", item["tagName"])]
+        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:\.[1-9][0-9]*)?", item["tagName"])]
 key = lambda tag: tuple(map(int, tag[1:].split(".")))
 latest = max(tags, key=key, default="")
 if latest and key(latest) > key(sys.argv[1]):
@@ -101,7 +111,8 @@ archs=" $(lipo -archs "$app/Contents/MacOS/Lookout") "
 [[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]]
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == "$bundle" ]]
-[[ "$(plutil -extract CFBundleShortVersionString raw "$info")" == "$version" ]]
+[[ "$(plutil -extract CFBundleShortVersionString raw "$info")" == "$bundle_version" ]]
+[[ "$(release_version "$info")" == "$version" ]]
 [[ "$(plutil -extract CFBundleVersion raw "$info")" == "$build" ]]
 [[ "$(plutil -extract SUPublicEDKey raw "$info")" == "$public_key" ]]
 [[ "$(plutil -extract SUFeedURL raw "$info")" == "$feed" ]]
@@ -131,6 +142,10 @@ else
         sign generate_appcast --maximum-versions 0 --maximum-deltas 0 --channel "$channel" \
             --download-url-prefix "https://github.com/$repo/releases/download/$tag/" \
             --release-notes-url-prefix "https://matthewjrallen.github.io/lookout/" --versions "$build" "$work/updates"
+        if [[ "$version" != "$bundle_version" ]]; then
+            python3 scripts/set-appcast-version.py "$work/updates/appcast.xml" "$build" "$version"
+            sign sign_update "$work/updates/appcast.xml"
+        fi
         cp "$work/updates/appcast.xml" "$work/updates/$name.html" "$work/site/"
         cp "$output/SHA256SUMS.txt" "$work/site/$name-SHA256SUMS.txt"
         printf '%s\n' "$public_key" > "$work/site/lookout-ed25519.pub"

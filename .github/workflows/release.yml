@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - name: Select a tag on main
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
           git merge-base --is-ancestor "$TAG^{commit}" HEAD
           git checkout --detach "refs/tags/$TAG"
       - name: Configure Apple signing when credentials are present
@@ -80,11 +80,11 @@ jobs:
           persist-credentials: false
       - name: Validate and stage the published site
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
           git merge-base --is-ancestor "$TAG^{commit}" HEAD
           latest="$(gh release list --exclude-drafts --limit 1000 --json tagName | python3 -c '
           import json, re, sys
-          tags = [i["tagName"] for i in json.load(sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", i["tagName"])]
+          tags = [i["tagName"] for i in json.load(sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:\.[1-9][0-9]*)?", i["tagName"])]
           print(max(tags, key=lambda t: tuple(map(int, t[1:].split("."))), default=""))')"
           [[ "$latest" == "$TAG" ]]
           mkdir -p dist/pages
