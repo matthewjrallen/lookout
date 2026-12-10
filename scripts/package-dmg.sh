@@ -17,6 +17,7 @@ mkdir "$staging/volume"
 codesign --verify --deep --strict "$app"
 ditto "$app" "$staging/volume/Lookout.app"
 ln -s /Applications "$staging/volume/Applications"
+cp "docs/releases/$version.html" "$staging/volume/Release Notes.html"
 hdiutil create -quiet -fs HFS+ -volname Lookout -srcfolder "$staging/volume" -format UDZO "$staging/$name"
 
 if [[ -n ${APPLE_SIGNING_IDENTITY:-} ]]; then

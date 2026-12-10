@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.0.1 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1). Its signed update feed is live on GitHub Pages.
+> **Development status.** Version 0.0.1.1 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1.1). Version 0.0.2 is being prepared for review.
 
 ## Why Lookout?
 
@@ -51,21 +51,25 @@ A repository can have multiple simultaneous statuses, such as uncommitted change
 1. Add a directory to monitor in Lookout's settings.
 2. Lookout discovers Git repositories within the directory and its subdirectories.
 3. Local checks inspect each repository's working tree and current branch.
-4. Periodic remote fetches refresh remote-tracking references, enabling ahead/behind comparisons against the configured upstream.
+4. Periodic remote fetches update private references for ahead and behind comparisons against the configured upstream.
 5. The menu bar indicator and repository list highlight projects that need attention. Expand the menu bar popover to see status and hover over a repository for the upstream, path and check times.
 
 Lookout defaults to **30 seconds for local checks** and **5 minutes each for remote checks and discovery**. Change the intervals in Settings or use the refresh button to scan and check all repositories immediately. Each overview number counts repositories in that category. A repository with multiple statuses contributes once to the menu bar attention count.
 
-Remote fetching writes a Lookout-specific reference in Git metadata. Local checks also read Git’s upstream tracking reference, so a push from this Mac can clear the outgoing count on the next local check. A failed fetch stays marked stale even when a local check updates the counts.
+Filesystem events normally trigger a local check within one to two seconds. This includes changes made by Git clients and commands, such as a push that updates the local tracking reference. Lookout runs local checks while the popover is closed. Hover over a repository to see the source of its comparison and the last successful local and remote check times.
+
+In **Settings → Exclusions**, toggle default directory names or add custom names and absolute paths. Names match the entire directory name and are case-sensitive. Paths exclude the directory and its descendants. Git metadata is always skipped during discovery. Lookout can discover nested repositories, linked worktrees and initialised submodules. It keeps each working tree’s branch and status separate.
+
+Control an individual repository from its context menu. **Pause Monitoring** keeps its last status visible and takes it out of the attention count. **Exclude Repository** hides the repository and leaves any nested repositories eligible for monitoring. Restore excluded repositories in Settings. Both controls persist across launches. **Settings → General → Launch at Login** uses macOS Login Items and may require approval in System Settings.
 
 ## Installation
 
-1. Open [Lookout 0.0.1 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1).
-2. Download `Lookout-0.0.1.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+1. Open [Lookout 0.0.1.1 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1.1).
+2. Download `Lookout-0.0.1.1.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
 4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
-The 0.0.1 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
+The 0.0.1.1 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
 
 ### System requirements
 
@@ -75,7 +79,7 @@ The 0.0.1 preview is ad-hoc signed and has no Apple notarisation. If macOS block
 
 ### Known limitations
 
-Discovery skips symlinked descendants and common dependency directories. Basic Git metadata files are recognised, with fuller worktree, submodule and exclusion controls planned for 0.0.2. Remote comparisons require an available upstream commit. Shallow histories and repositories that depend on interactive credentials can yield incomplete or unavailable results. The ad-hoc preview is intended for development distribution.
+Discovery skips symbolic links inside monitored folders. Permission failures and disconnected volumes may delay discovery until a later scan. Lookout can preserve pause and exclusion settings for moves when the filesystem provides a stable identity. Remote checks can take longer on slow networks, and shallow histories may limit comparisons. Lookout keeps the last available remote information marked stale after a failed fetch.
 
 ### Build from source
 
@@ -125,17 +129,18 @@ The minimum viable application, with a reliable distribution and update pipeline
 
 Make background monitoring fast, resilient and efficient across large project folders.
 
-- [ ] Configurable ignored directories and individual repository exclusions.
-- [ ] Sensible default exclusions, such as `node_modules`, `vendor` and `.ddev`, with overrides.
-- [ ] Support nested repositories, Git worktrees and submodules; distinguish separate working trees.
-- [ ] Handle moved, deleted, inaccessible and overlapping directories gracefully.
-- [ ] Avoid symlink loops and unnecessary directory traversal.
-- [ ] Separate local and remote refresh intervals.
-- [ ] File-system event monitoring with debouncing and periodic reconciliation.
-- [ ] Bound concurrent Git operations and enforce timeouts.
-- [ ] Handle offline mode, authentication failures and remote errors with backoff.
-- [ ] Refresh after wake and resume from sleep without flooding the network.
-- [ ] Launch at login and per-repository pause controls.
+- [x] Configurable ignored directories and individual repository exclusions.
+- [x] Sensible default exclusions, such as `node_modules`, `vendor` and `.ddev`, with overrides.
+- [x] Support nested repositories, Git worktrees and submodules; distinguish separate working trees.
+- [x] Handle moved, deleted, inaccessible and overlapping directories gracefully.
+- [x] Avoid symlink loops and unnecessary directory traversal.
+- [x] Separate local and remote refresh intervals.
+- [x] File-system event monitoring with debouncing and periodic reconciliation.
+- [x] Bound concurrent Git operations and enforce timeouts.
+- [x] Handle offline mode, authentication failures and remote errors with backoff.
+- [x] Refresh after wake and resume from sleep without flooding the network.
+- [x] Per-repository pause controls.
+- [ ] Launch at Login through a full macOS logout and login.
 
 ### 0.1.0 — Developer workflow
 

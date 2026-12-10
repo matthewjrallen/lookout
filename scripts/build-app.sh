@@ -35,8 +35,7 @@ if [[ ${1:-} == --test-update ]]; then
     plutil -replace CFBundleIdentifier -string com.matthewjrallen.lookout.upgradetest "$contents/Info.plist"
     plutil -replace CFBundleVersion -string "$2" "$contents/Info.plist"
     plutil -replace SUFeedURL -string "$3" "$contents/Info.plist"
-    plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool YES "$contents/Info.plist"
-    plutil -insert NSAppTransportSecurity.NSAllowsArbitraryLoads -bool YES "$contents/Info.plist"
+    plutil -insert NSAppTransportSecurity -xml '<dict><key>NSAllowsLocalNetworking</key><true/></dict>' "$contents/Info.plist"
 elif [[ $# -ne 0 ]]; then
     echo "Usage: $0 [--test-update BUILD http://127.0.0.1:PORT/appcast.xml]" >&2
     exit 2

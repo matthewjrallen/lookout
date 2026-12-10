@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     private lazy var monitor = Monitor(preferences: preferences)
     private lazy var updates = Updates(preferences: preferences)
+    private let login = LoginRegistration()
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
@@ -48,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didMountNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didUnmountNotification, object: nil)
         monitor.start()
         updates.start()
     }
@@ -86,7 +91,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hasUnknown = !monitor.gitAvailable || monitor.folders.contains {
             $0.availability == .unavailable || $0.availability == .partial
         } || monitor.repositories.contains {
-            $0.localIssue != nil || $0.remote.issue != nil || $0.remote.divergence == nil || $0.remote.needsRemoteCheck
+            !$0.isPaused && ($0.isUnavailable || $0.localIssue != nil
+                || ($0.remote.issue?.isConfiguration != true && ($0.remote.issue != nil
+                    || $0.remote.divergence == nil || $0.remote.needsRemoteCheck)))
         }
         let state = refreshing ? "checking" : count > 0 ? "attention" : hasUnknown ? "unknown" : "idle"
         button.image = Self.menuIcon(state)
@@ -121,6 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func didWake() { monitor.didWake() }
+    @objc private func willSleep() { monitor.willSleep() }
+    @objc private func volumesChanged() { monitor.volumesChanged() }
+
+    func applicationDidBecomeActive(_ notification: Notification) { login.refresh() }
 
     private func selectFolders() {
         popover.close()
@@ -143,9 +154,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        login.refresh()
         if settingsWindow == nil {
             settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
-                preferences: preferences, monitor: monitor, updates: updates,
+                preferences: preferences, monitor: monitor, updates: updates, login: login,
                 addFolder: { [weak self] in self?.selectFolders() }
             ))
         }

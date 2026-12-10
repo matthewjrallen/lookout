@@ -4,9 +4,54 @@ import Foundation
 public protocol RepositoryChecking: Sendable {
     var isGitAvailable: Bool { get }
     func check(_ repository: Repository, fetch: Bool, force: Bool) async -> Repository
+    func check(_ repository: Repository, fetch: Bool, force: Bool, batch: RemoteFetchBatch) async -> Repository
 }
 
-public struct GitClient: RepositoryChecking {
+public extension RepositoryChecking {
+    func check(_ repository: Repository, fetch: Bool, force: Bool, batch: RemoteFetchBatch) async -> Repository {
+        await check(repository, fetch: fetch, force: force)
+    }
+}
+
+public actor RemoteFetchBatch {
+    private var operations: [String: Task<Result<String, CheckIssue>, Never>] = [:]
+    private var tails: [String: Task<Result<String, CheckIssue>, Never>] = [:]
+    private var cancelled = false
+
+    func commit(for key: String, in directory: String, operation: @escaping @Sendable () async -> Result<String, CheckIssue>) async
+        -> Result<String, CheckIssue> {
+        if let pending = operations[key] { return await pending.value }
+        guard !cancelled, !Task.isCancelled else { return .failure(.remoteUnavailable) }
+        let predecessor = tails[directory]
+        let pending = Task {
+            if let predecessor { _ = await predecessor.value }
+            guard !Task.isCancelled else { return Result<String, CheckIssue>.failure(.remoteUnavailable) }
+            return await operation()
+        }
+        operations[key] = pending
+        tails[directory] = pending
+        return await pending.value
+    }
+
+    func cancel() {
+        cancelled = true
+        for operation in operations.values { operation.cancel() }
+    }
+}
+
+protocol IndependentRemoteChecking: RepositoryChecking {
+    func observeRemote(_ repository: Repository, force: Bool, batch: RemoteFetchBatch) async -> RemoteObservation?
+    func applyRemote(_ observation: RemoteObservation, to repository: Repository) async -> RemoteStatus?
+}
+
+struct RemoteObservation: Sendable {
+    let upstream: Upstream
+    let trackingAtStart: String?
+    let checkedAt: Date
+    let result: Result<String, CheckIssue>
+}
+
+public struct GitClient: IndependentRemoteChecking {
     private let executable: String?
     private let localTimeout: TimeInterval
     private let remoteTimeout: TimeInterval
@@ -20,6 +65,15 @@ public struct GitClient: RepositoryChecking {
     public var isGitAvailable: Bool { executable != nil }
 
     public func check(_ repository: Repository, fetch: Bool, force: Bool) async -> Repository {
+        let batch = RemoteFetchBatch()
+        return await withTaskCancellationHandler {
+            await check(repository, fetch: fetch, force: force, batch: batch)
+        } onCancel: {
+            Task { await batch.cancel() }
+        }
+    }
+
+    public func check(_ repository: Repository, fetch: Bool, force: Bool, batch: RemoteFetchBatch) async -> Repository {
         var result = repository
         guard let executable else {
             result.localIssue = .gitUnavailable
@@ -37,6 +91,14 @@ public struct GitClient: RepositoryChecking {
         guard status.code == 0 else {
             result.localIssue = status.expired ? .timedOut : .localFailure
             return result
+        }
+
+        if result.layout == nil {
+            result.layout = await resolveLayout(executable, repository.path)
+            guard result.layout != nil else {
+                result.localIssue = .localFailure
+                return result
+            }
         }
 
         let tree = Porcelain.parse(status.output)
@@ -70,24 +132,14 @@ public struct GitClient: RepositoryChecking {
             // ref on the next poll must not roll that newer observation back.
             if let tracking, trackingChanged || previousComparison == nil {
                 result.remote.comparisonCommit = tracking
+                result.remote.comparisonIsLocal = true
+            } else if trackingChanged, result.remote.comparisonIsLocal {
+                result.remote.comparisonCommit = nil
             }
-            if upstream.remote != ".", fetch, force || result.remote.retryAfter.map({ $0 <= Date() }) != false {
-                let checked = await fetchRemote(executable, path, head, upstream)
-                switch checked {
-                case .success(let value):
-                    result.remote.comparisonCommit = value.commit
-                    result.remote.divergence = value.divergence
-                    result.remote.checkedAt = Date()
-                    result.remote.issue = nil
-                    result.remote.retryAfter = nil
-                    return result
-                case .failure(let issue):
-                    result.remote.issue = issue
-                    result.remote.retryAfter = issue == .authentication ? Date().addingTimeInterval(1800) : nil
-                }
+            if upstream.remote == "." {
+                result.remote.comparisonCommit = tracking
+                result.remote.comparisonIsLocal = tracking != nil
             }
-
-            if upstream.remote == "." { result.remote.comparisonCommit = tracking }
             if let commit = result.remote.comparisonCommit {
                 if previousComparison != commit || repository.tree?.head != tree.head || result.remote.divergence == nil {
                     result.remote.divergence = await compare(executable, path, head, commit)
@@ -96,7 +148,91 @@ public struct GitClient: RepositoryChecking {
                 result.remote.divergence = nil
             }
         }
+        if fetch, let observation = await observeRemote(result, force: force, batch: batch),
+           let remote = await applyRemote(observation, to: result) {
+            result.remote = remote
+        }
         return result
+    }
+
+    func observeRemote(_ repository: Repository, force: Bool, batch: RemoteFetchBatch) async -> RemoteObservation? {
+        guard let executable, let upstream = repository.remote.upstream, upstream.remote != ".",
+              repository.localIssue == nil,
+              force || repository.remote.retryAfter.map({ $0 <= Date() }) != false else { return nil }
+        let path = repository.path
+        let commonDirectory = repository.layout?.commonDirectory ?? path
+        let key = [commonDirectory, upstream.remote, upstream.source, upstream.urlFingerprint ?? ""].joined(separator: "\0")
+        let result = await batch.commit(for: key, in: commonDirectory) {
+            await fetchRemote(executable, path, upstream)
+        }
+        guard !Task.isCancelled else { return nil }
+        return RemoteObservation(upstream: upstream, trackingAtStart: repository.remote.trackingCommit,
+                                 checkedAt: Date(), result: result)
+    }
+
+    func applyRemote(_ observation: RemoteObservation, to repository: Repository) async -> RemoteStatus? {
+        guard let executable, let tree = repository.tree, let head = tree.head,
+              repository.remote.upstream == observation.upstream, repository.localIssue == nil else { return nil }
+        var remote = repository.remote
+        switch observation.result {
+        case .success(let commit):
+            // A user push or fetch may have updated the ordinary ref during our fetch.
+            let tracking = tree.upstream == nil ? nil : await resolveCommit(
+                executable, repository.path, "\(observation.upstream.branch)@{upstream}"
+            )
+            remote.comparisonIsLocal = tracking != nil && tracking != observation.trackingAtStart
+            remote.trackingCommit = tracking
+            remote.comparisonCommit = remote.comparisonIsLocal ? tracking : commit
+            if let reference = remote.comparisonCommit {
+                remote.divergence = await compare(executable, repository.path, head, reference)
+            }
+            remote.checkedAt = observation.checkedAt
+            remote.issue = remote.divergence == nil ? .upstreamUnavailable : nil
+            remote.retryAfter = nil
+            remote.failureCount = 0
+        case .failure(let issue):
+            remote.issue = issue
+            remote.failureCount = min(remote.failureCount + 1, 8)
+            let base = issue == .authentication ? 1800.0 : 60.0
+            let delay = min(3600, base * pow(2, Double(remote.failureCount - 1)))
+            remote.retryAfter = observation.checkedAt.addingTimeInterval(delay)
+        }
+        return remote
+    }
+
+    private func resolveLayout(_ executable: String, _ path: String) async -> GitLayout? {
+        let arguments = ["--show-toplevel", "--absolute-git-dir", "--git-common-dir"]
+        let prefix = ["rev-parse", "--path-format=absolute"]
+        func canonical(_ bytes: some Collection<UInt8>) -> String {
+            RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)))
+        }
+        func location(_ argument: String) async -> String? {
+            let result = await run(executable, path, prefix + [argument])
+            guard result.code == 0, result.output.last == 10, result.output.count > 1 else { return nil }
+            return canonical(result.output.dropLast())
+        }
+        let all = await run(executable, path, prefix + arguments)
+        guard all.code == 0 else { return nil }
+        let lines = all.output.dropLast().split(separator: 10, omittingEmptySubsequences: false)
+        let root: String, directory: String, common: String
+        if lines.count == 3 {
+            (root, directory, common) = (canonical(lines[0]), canonical(lines[1]), canonical(lines[2]))
+        } else {
+            // A valid path can contain a newline. Read each location separately in that case.
+            guard let top = await location(arguments[0]), let metadata = await location(arguments[1]),
+                  let shared = await location(arguments[2]) else { return nil }
+            (root, directory, common) = (top, metadata, shared)
+        }
+        guard root == RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: path)) else { return nil }
+        let kind: GitLayout.Kind
+        if directory != common {
+            kind = .worktree
+        } else if directory != root + "/.git", await location("--show-superproject-working-tree") != nil {
+            kind = .submodule
+        } else {
+            kind = .repository
+        }
+        return GitLayout(directory: directory, commonDirectory: common, kind: kind)
     }
 
     private func resolveUpstream(
@@ -128,42 +264,51 @@ public struct GitClient: RepositoryChecking {
         }
 
         var fingerprint: String?
+        var isFileRemote = false
         if remote != "." {
             let url = await run(executable, path, ["remote", "get-url", "--", remote])
             guard url.code == 0 else { return .failure(url.expired ? .timedOut : .noRemote) }
-            fingerprint = SHA256.hash(data: url.output).description
+            var effectiveURL = url.output
+            // Plain relative remotes can point somewhere different from another working tree.
+            let location = String(decoding: url.output.dropLast(), as: UTF8.self)
+            isFileRemote = location.hasPrefix("/") || location.hasPrefix("file://") || !location.contains(":")
+            if !location.hasPrefix("/"), !location.contains(":") {
+                effectiveURL = Data(RepositoryDiscovery.canonicalPath(URL(
+                    fileURLWithPath: location, relativeTo: URL(fileURLWithPath: path, isDirectory: true)
+                )).utf8)
+            }
+            fingerprint = SHA256.hash(data: effectiveURL).description
         }
         let sourceName = source.hasPrefix("refs/heads/") ? String(source.dropFirst(11)) : source
         return .success(Upstream(
             branch: branch, remote: remote, source: source,
             label: tree.upstream ?? (remote == "." ? sourceName : "\(remote)/\(sourceName)"),
-            urlFingerprint: fingerprint
+            urlFingerprint: fingerprint, isFileRemote: isFileRemote
         ))
     }
 
     private func fetchRemote(
-        _ executable: String, _ path: String, _ head: String, _ upstream: Upstream
-    ) async -> Result<(commit: String, divergence: Divergence), CheckIssue> {
+        _ executable: String, _ path: String, _ upstream: Upstream
+    ) async -> Result<String, CheckIssue> {
         let valid = await run(executable, path, ["check-ref-format", upstream.source])
         guard valid.code == 0 else { return .failure(.upstreamUnavailable) }
-        let identity = [upstream.branch, upstream.remote, upstream.source, upstream.urlFingerprint ?? ""]
+        let identity = [upstream.remote, upstream.source, upstream.urlFingerprint ?? ""]
         let suffix = SHA256.hash(data: Data(identity.joined(separator: "\0").utf8))
             .map { String(format: "%02x", $0) }.joined()
         let reference = "refs/lookout/\(suffix)"
         let fetched = await run(executable, path, [
-            "-c", "credential.interactive=false", "-c", "protocol.file.allow=always",
+            "-c", "credential.interactive=false",
             "-c", "fetch.prune=false",
             "-c", "fetch.pruneTags=false", "-c", "fetch.writeCommitGraph=false",
             "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules",
             "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=",
             "--", upstream.remote, "+\(upstream.source):\(reference)"
-        ], network: true)
+        ], network: true, localTransport: upstream.isFileRemote)
         guard fetched.code == 0 else { return .failure(classify(fetched)) }
-        guard let commit = await resolveCommit(executable, path, reference),
-              let divergence = await compare(executable, path, head, commit) else {
+        guard let commit = await resolveCommit(executable, path, reference) else {
             return .failure(.upstreamUnavailable)
         }
-        return .success((commit, divergence))
+        return .success(commit)
     }
 
     private func resolveCommit(_ executable: String, _ path: String, _ reference: String) async -> String? {
@@ -194,8 +339,9 @@ public struct GitClient: RepositoryChecking {
     }
 
     private func run(
-        _ executable: String, _ path: String, _ arguments: [String], network: Bool = false
+        _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false
     ) async -> CommandResult {
+        guard !Task.isCancelled else { return CommandResult(code: -1, output: Data(), error: Data(), expired: false) }
         var environment = ProcessInfo.processInfo.environment
         for key in environment.keys where key == "GIT_DIR" || key == "GIT_WORK_TREE"
             || key == "GIT_COMMON_DIR" || key == "GIT_INDEX_FILE" || key == "GIT_NAMESPACE"
@@ -210,7 +356,7 @@ public struct GitClient: RepositoryChecking {
         environment["SSH_ASKPASS_REQUIRE"] = "force"
         environment["GCM_INTERACTIVE"] = "Never"
         environment["GIT_NO_LAZY_FETCH"] = "1"
-        environment["GIT_PROTOCOL_FROM_USER"] = "0"
+        environment["GIT_PROTOCOL_FROM_USER"] = localTransport ? "1" : "0"
         if network, environment["GIT_SSH_COMMAND"] == nil, environment["GIT_SSH"] == nil {
             let command = await ProcessRunner.run(executable,
                 ["-C", path, "config", "--get", "core.sshCommand"],

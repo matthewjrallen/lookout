@@ -9,4 +9,4 @@ macros="$developer/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
 if [[ "$developer" == */CommandLineTools && -f "$macros" ]]; then
     options+=(-Xswiftc -Xfrontend -Xswiftc -load-plugin-library -Xswiftc -Xfrontend -Xswiftc "$macros")
 fi
-swift test "${options[@]}"
+swift test "${options[@]}" "$@"

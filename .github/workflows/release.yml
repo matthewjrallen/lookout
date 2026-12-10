@@ -1,6 +1,9 @@
 name: Publish Lookout
 
 on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
   workflow_dispatch:
     inputs:
       tag:
@@ -22,30 +25,84 @@ permissions:
   contents: read
 
 concurrency:
-  group: lookout-release-and-appcast
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+        github.event_name == 'pull_request_target' && vars.LOOKOUT_AUTOMATIC_RELEASE == 'true' &&
+        github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.event.pull_request.head.ref, 'release/')) &&
+        'lookout-release-and-appcast' || format('lookout-ineligible-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
+  select:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request_target' && vars.LOOKOUT_AUTOMATIC_RELEASE == 'true' &&
+       github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'release/'))
+    runs-on: macos-15
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      channel: ${{ steps.release.outputs.channel }}
+      mode: ${{ steps.release.outputs.mode }}
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release version and reviewed main commit
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
+          TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [[ "$EVENT" == pull_request_target ]]; then
+            [[ "$MERGED" =~ ^[0-9a-f]{40}$ ]]
+            TAG="v${BRANCH#release/}"
+            CHANNEL=prerelease
+            MODE=publish
+            commit="$MERGED"
+          else
+            [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
+            commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          fi
+          [[ "$CHANNEL" == prerelease || "$CHANNEL" == stable ]]
+          [[ "$MODE" == deploy || "$MODE" == publish ]]
+          if [[ "$MODE" == publish ]]; then
+            scripts/verify-release-commit.sh "$commit" "$TAG"
+          else
+            git merge-base --is-ancestor "$commit" origin/main
+          fi
+          printf 'tag=%s\nchannel=%s\nmode=%s\ncommit=%s\n' "$TAG" "$CHANNEL" "$MODE" "$commit" >> "$GITHUB_OUTPUT"
+
   publish:
-    if: inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    needs: select
+    if: needs.select.outputs.mode == 'publish'
     runs-on: macos-15
     environment: production
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
-      CHANNEL: ${{ inputs.channel }}
+      TAG: ${{ needs.select.outputs.tag }}
+      CHANNEL: ${{ needs.select.outputs.channel }}
+      RELEASE_COMMIT: ${{ needs.select.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Select a tag on main
+      - name: Check out the reviewed commit
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
-          git merge-base --is-ancestor "$TAG^{commit}" HEAD
-          git checkout --detach "refs/tags/$TAG"
+          scripts/verify-release-commit.sh "$RELEASE_COMMIT" "$TAG"
+          git checkout --detach "$RELEASE_COMMIT"
       - name: Configure Apple signing when credentials are present
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12 }}
@@ -63,19 +120,32 @@ jobs:
             echo "::error::Configure the existing Sparkle identity in the production environment or publish with the macOS Keychain."
             exit 1
           fi
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$RELEASE_COMMIT" ]]
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$TAG" -f "sha=$RELEASE_COMMIT" >/dev/null
+            git tag "$TAG" "$RELEASE_COMMIT"
+          fi
           scripts/stage-release.sh "$TAG" "$CHANNEL"
 
   prepare:
-    if: always() && github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || (inputs.mode == 'deploy' && needs.publish.result == 'skipped'))
-    needs: publish
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (needs.publish.result == 'success' || needs.select.outputs.mode == 'deploy')
+    needs: [select, publish]
+    outputs:
+      tag: ${{ needs.select.outputs.tag }}
+      channel: ${{ needs.select.outputs.channel }}
     runs-on: macos-15
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
-      CHANNEL: ${{ inputs.channel }}
+      TAG: ${{ needs.select.outputs.tag }}
+      CHANNEL: ${{ needs.select.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Validate and stage the published site
@@ -115,15 +185,16 @@ jobs:
 
   verify:
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
-    needs: deploy
+    needs: [deploy, prepare]
     runs-on: macos-15
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
-      CHANNEL: ${{ inputs.channel }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Verify public HTTPS downloads, feed and verification material
