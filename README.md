@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.0.1 is available for manual installation from [GitHub Releases](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1). The automatic update URL is pending an HTTPS-only redirect from GitHub Pages.
+> **Development status.** Version 0.0.1 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1). Its signed update feed is live on GitHub Pages.
 
 ## Why Lookout?
 
@@ -116,9 +116,9 @@ The minimum viable application, with a reliable distribution and update pipeline
 - [x] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
 - [x] Persist preferences across launches and updates.
 - [x] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
-- [ ] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
+- [x] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
 - [x] Build a drag-and-drop DMG and publish the first GitHub pre-release.
-- [ ] Establish repeatable build, test, release and appcast publishing workflows.
+- [x] Establish repeatable build, test, release and appcast publishing workflows.
 - [x] Verify an installed build can discover and install a higher-build-number signed test update, retaining its settings.
 
 ### 0.0.2 — Discovery and monitoring reliability
