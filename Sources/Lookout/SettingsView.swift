@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Bindable var preferences: Preferences
     let monitor: Monitor
     let updates: Updates
+    let login: LoginRegistration
     let addFolder: () -> Void
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
@@ -13,10 +14,13 @@ struct SettingsView: View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
             folders.tabItem { Label("Monitored Folders", systemImage: "folder") }
+            ExclusionsSettings(preferences: preferences, monitor: monitor)
+                .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }
             updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .padding(16)
-        .frame(width: 560, height: 380)
+        .frame(width: 560, height: 420)
+        .onChange(of: preferences.filesystemMonitoring) { monitor.filesystemMonitoringChanged() }
         .onChange(of: preferences.intervals) { monitor.intervalsChanged() }
     }
 
@@ -25,7 +29,20 @@ struct SettingsView: View {
             Section("Menu bar") {
                 Toggle("Show repository attention count", isOn: $preferences.showCount)
             }
+            Section("Startup") {
+                Toggle("Launch at Login", isOn: Binding(get: { login.isRegistered }, set: login.setEnabled))
+                if login.needsApproval {
+                    Text("Registered. Allow Lookout in Login Items to finish setup.").foregroundStyle(.secondary)
+                } else if let message = login.message {
+                    Text(message).foregroundStyle(.secondary)
+                }
+                if login.needsApproval || login.message != nil {
+                    Button("Open Login Items in System Settings", action: login.openSystemSettings)
+                }
+            }
             Section("Refresh intervals") {
+                Toggle("Use filesystem events for local checks", isOn: $preferences.filesystemMonitoring)
+                    .help("Scheduled checks continue when filesystem events are turned off.")
                 interval("Local Git status", value: $preferences.intervals.local, options: [15, 30, 60, 120, 300])
                 interval("Remote fetch", value: $preferences.intervals.remote, options: [60, 120, 300, 600, 900, 1800])
                 interval("Repository discovery", value: $preferences.intervals.discovery, options: [60, 120, 300, 600, 900, 1800])
@@ -58,7 +75,8 @@ struct SettingsView: View {
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text("\(folder.repositories.count) \(folder.repositories.count == 1 ? "repository" : "repositories")")
+                            let count = monitor.repositoryCount(in: folder)
+                            Text("\(count) \(count == 1 ? "repository" : "repositories")")
                                 .font(.caption.monospacedDigit())
                             Text(folder.availability.label).font(.caption).foregroundStyle(.secondary)
                         }

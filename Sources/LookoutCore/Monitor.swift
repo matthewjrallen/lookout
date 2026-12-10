@@ -5,22 +5,40 @@ import Observation
 public final class Monitor {
     public private(set) var folders: [MonitoredFolder]
     public private(set) var repositories: [Repository] = []
-    public private(set) var isRefreshing = false
+    public private(set) var excludedAvailability: [String: Bool] = [:]
+    public var isRefreshing: Bool { localRefreshing || remoteRefreshing }
+    private var localRefreshing = false
+    private var remoteRefreshing = false
     public private(set) var gitAvailable = true
     public private(set) var checkedCount = 0
 
     private let preferences: Preferences
     private let checker: any RepositoryChecking
+    private let watcher: any FilesystemWatching
     private var items: [String: Repository] = [:]
+    private var metadataOwners: [String: Set<String>] = [:]
     private var revision = 0
     private var active: Scope = []
     private var queued: Scope = []
     private var explicitlyQueued = false
     private var schedule: Task<Void, Never>?
+    private var work: Task<Void, Never>?
+    private var remoteWork: Task<Void, Never>?
+    private var queuedRemoteForce = false
+    private var queuedRemotePaths: Set<String> = []
+    private var resumed: Set<String> = []
+    private var revisions: [String: Int] = [:]
+    private var batch: RemoteFetchBatch?
+    private var eventTimer: Task<Void, Never>?
+    private var bufferedEvents: [FilesystemEvent] = []
+    private var readyChecks: Set<String> = []
+    private var readyScans: Set<String> = []
+    private var firstEvent: ContinuousClock.Instant?
     private var localDue = Date.distantPast
     private var remoteDue = Date.distantPast
     private var discoveryDue = Date.distantPast
     private var started = false
+    private var sleeping = false
 
     private struct Scope: OptionSet {
         let rawValue: Int
@@ -30,12 +48,18 @@ public final class Monitor {
         static let all: Scope = [.local, .remote, .discovery]
     }
 
-    public init(preferences: Preferences, checker: any RepositoryChecking = GitClient()) {
+    public init(preferences: Preferences, checker: any RepositoryChecking = GitClient(),
+                watcher: (any FilesystemWatching)? = nil) {
         self.preferences = preferences
         self.checker = checker
+        self.watcher = watcher ?? FilesystemEvents()
         folders = preferences.savedFolders()
         gitAvailable = checker.isGitAvailable
         reconcileMembership()
+    }
+
+    public func repositoryCount(in folder: MonitoredFolder) -> Int {
+        folder.repositories.reduce(into: 0) { if items[$1] != nil { $0 += 1 } }
     }
 
     public var summary: RepositorySummary { RepositorySummary(repositories) }
@@ -48,35 +72,118 @@ public final class Monitor {
     public func start() {
         guard !started else { return }
         started = true
+        updateWatches()
         enqueue(.all)
     }
 
     public func refresh() { enqueue(.all, force: true) }
-    public func scan() { enqueue([.discovery, .local]) }
-    public func didWake() { enqueue(.all) }
+    public func scan() { enqueue(.discovery, retainIfBusy: true) }
+
+    public func willSleep() {
+        sleeping = true
+        invalidateWork()
+        schedule?.cancel()
+        eventTimer?.cancel()
+        firstEvent = nil
+        bufferedEvents = []
+        readyChecks = []
+        readyScans = []
+        queued = []
+        explicitlyQueued = false
+        queuedRemoteForce = false
+        queuedRemotePaths = []
+        resumed = []
+        watcher.stop()
+    }
+
+    public func didWake() {
+        guard started else { return }
+        sleeping = false
+        remoteDue = Date().addingTimeInterval(8)
+        updateWatches()
+        enqueue([.discovery, .local], retainIfBusy: true)
+    }
+
+    public func volumesChanged() {
+        guard started, !sleeping else { return }
+        updateWatches()
+        enqueue([.discovery, .local], retainIfBusy: true)
+    }
 
     public func intervalsChanged() {
-        let now = Date()
-        setDeadlines(for: .all, from: now)
+        setDeadlines(for: .all, from: Date())
         armSchedule()
     }
 
+    public func filesystemMonitoringChanged() {
+        updateWatches()
+        if preferences.filesystemMonitoring { enqueue([.discovery, .local]) }
+    }
+
     public func foldersChanged() {
-        revision += 1
+        invalidateWork()
         let old = Dictionary(uniqueKeysWithValues: folders.map { ($0.path, $0) })
         folders = preferences.paths.map { old[$0] ?? MonitoredFolder(path: $0) }
         reconcileMembership()
         preferences.saveMembership(folders)
-        enqueue(.all, configChanged: true)
+        updateWatches()
+        enqueue(.all, retainIfBusy: true)
     }
 
-    private func enqueue(_ requested: Scope, force: Bool = false, configChanged: Bool = false) {
-        guard !folders.isEmpty else {
+    public func exclusionsChanged() {
+        invalidateWork()
+        reconcileMembership()
+        updateWatches()
+        enqueue([.discovery, .local], retainIfBusy: true)
+    }
+
+    public func setPaused(_ path: String, _ paused: Bool) {
+        guard let repository = items[path] else { return }
+        preferences.setPaused(repository, paused)
+        invalidateWork()
+        reconcileMembership()
+        updateWatches()
+        if paused {
+            if localRefreshing { enqueue(active, retainIfBusy: true) }
+        } else {
+            readyChecks.insert(path)
+            resumed.insert(path)
+            enqueue(active, retainIfBusy: true)
+        }
+    }
+
+    public func exclude(_ path: String) {
+        guard let repository = items[path] else { return }
+        preferences.exclude(repository)
+        excludedAvailability[repository.identity ?? path] = !repository.isUnavailable
+        exclusionsChanged()
+    }
+
+    public func restore(_ record: RepositoryPreference) {
+        preferences.restore(record)
+        excludedAvailability.removeValue(forKey: record.id)
+        invalidateWork()
+        reconcileMembership()
+        updateWatches()
+        resumed.insert(record.path)
+        readyChecks.insert(record.path)
+        enqueue(.discovery, retainIfBusy: true)
+    }
+
+    private func invalidateWork() {
+        revision += 1
+        work?.cancel()
+        remoteWork?.cancel()
+        if let batch { Task { await batch.cancel() } }
+    }
+
+    private func enqueue(_ requested: Scope, force: Bool = false, retainIfBusy: Bool = false) {
+        guard !sleeping, !folders.isEmpty || !preferences.excluded.isEmpty else {
             schedule?.cancel()
             return
         }
-        if isRefreshing {
-            let remaining = configChanged ? requested : requested.subtracting(active)
+        if localRefreshing {
+            let remaining = retainIfBusy ? requested : requested.subtracting(active)
             queued.formUnion(remaining)
             explicitlyQueued = explicitlyQueued || (force && remaining.contains(.remote))
             return
@@ -84,38 +191,93 @@ public final class Monitor {
 
         schedule?.cancel()
         active = requested
-        isRefreshing = true
+        localRefreshing = true
         checkedCount = 0
         let version = revision
-        Task { await cycle(requested, force: force, version: version) }
+        let checks = readyChecks
+        let scans = readyScans
+        readyChecks = []
+        readyScans = []
+        let resumed = self.resumed
+        self.resumed = []
+        let batch = RemoteFetchBatch()
+        if !(checker is any IndependentRemoteChecking) { self.batch = batch }
+        work = Task { await cycle(requested, force: force, version: version, checks: checks, scans: scans, resumed: resumed, batch: batch) }
     }
 
-    private func cycle(_ scope: Scope, force: Bool, version: Int) async {
-        if scope.contains(.discovery) {
+    private func cycle(_ scope: Scope, force: Bool, version: Int, checks: Set<String>, scans: Set<String>,
+                       resumed: Set<String>, batch: RemoteFetchBatch) async {
+        var selected = checks
+        if scope.contains(.discovery) || !scans.isEmpty {
             let snapshot = folders
-            let discovered = await Task.detached(priority: .utility) {
-                snapshot.map(RepositoryDiscovery.scan)
-            }.value
+            let rules = preferences.exclusions
+            let excluded = preferences.excluded
+            let all = scope.contains(.discovery)
+            let discovery = Task.detached(priority: .utility) {
+                let folders = snapshot.map { folder in
+                    all || scans.contains(folder.path)
+                        ? RepositoryDiscovery.scan(folder, exclusions: rules, cancelled: { Task.isCancelled }) : folder
+                }
+                let existence = excluded.map { record in
+                    let marker = URL(fileURLWithPath: record.path).appendingPathComponent(".git")
+                    return RepositoryDiscovery.markerState(marker) == .available
+                        && record.matches(path: record.path, identity: RepositoryDiscovery.identity(at: record.path))
+                }
+                return (folders, existence)
+            }
+            let (discovered, existence) = await withTaskCancellationHandler {
+                await discovery.value
+            } onCancel: { discovery.cancel() }
             if revision == version {
+                let previous = items
                 folders = discovered
+                let identities = folders.flatMap { $0.identities }.sorted { $0.key > $1.key }
+                preferences.updatePaths(Dictionary(identities.map { ($0.value, $0.key) }, uniquingKeysWith: { _, path in path }))
+                excludedAvailability = Dictionary(zip(excluded.map(\.id), existence), uniquingKeysWith: { _, exists in exists })
+                for record in preferences.excluded where folders.contains(where: {
+                    $0.repositories.contains(record.path) && !$0.unavailableRepositories.contains(record.path)
+                        && record.matches(path: record.path, identity: $0.identities[record.path])
+                }) {
+                    excludedAvailability[record.id] = true
+                }
                 reconcileMembership()
+                updateWatches()
                 preferences.saveMembership(folders)
+                for repository in repositories where previous[repository.path]?.isUnavailable != false
+                    || previous[repository.path]?.identity != repository.identity {
+                    selected.insert(repository.path)
+                }
             }
         }
 
-        // Avoid continuing a superseded refresh after folders are removed.
+        let independent = checker as? any IndependentRemoteChecking
         if revision == version {
-            await checkRepositories(fetch: scope.contains(.remote), force: force, version: version)
+            await checkRepositories(
+                fetch: independent == nil && (scope.contains(.remote) || !resumed.isEmpty), force: force,
+                selected: scope.contains(.local) || scope.contains(.remote) ? nil : selected,
+                version: version, batch: batch
+            )
         }
-        setDeadlines(for: scope, from: Date())
+        if revision == version {
+            setDeadlines(for: independent == nil ? scope : scope.subtracting(.remote), from: Date())
+            if let independent {
+                if scope.contains(.remote) {
+                    startRemote(independent, force: force)
+                } else if !resumed.isEmpty {
+                    startRemote(independent, force: true, paths: resumed)
+                }
+            }
+        }
         let next = queued
         let manual = explicitlyQueued
         queued = []
         explicitlyQueued = false
         active = []
-        isRefreshing = false
+        localRefreshing = false
+        work = nil
+        if independent == nil { self.batch = nil }
 
-        if next.isEmpty {
+        if next.isEmpty && readyChecks.isEmpty && readyScans.isEmpty {
             armSchedule()
         } else {
             enqueue(next, force: manual)
@@ -123,39 +285,203 @@ public final class Monitor {
     }
 
     private func reconcileMembership() {
-        let paths = folders.reduce(into: Set<String>()) { $0.formUnion($1.repositories) }
-        items = Dictionary(uniqueKeysWithValues: paths.map { ($0, items[$0] ?? Repository(path: $0)) })
+        var paths = Set<String>()
+        var available = Set<String>()
+        var identities: [String: String] = [:]
+        for folder in folders {
+            paths.formUnion(folder.repositories)
+            available.formUnion(folder.repositories.subtracting(folder.unavailableRepositories))
+            identities.merge(folder.identities) { current, _ in current }
+        }
+        let rules = preferences.exclusions
+        var next: [String: Repository] = [:]
+        for path in paths where !rules.contains(path) {
+            let identity = identities[path] ?? items[path]?.identity
+            guard !preferences.excluded.contains(where: { $0.matches(path: path, identity: identity) }) else { continue }
+            let pause = preferences.paused.first { $0.preference.matches(path: path, identity: identity) }
+            var repository = items[path] ?? Repository(path: path)
+            if let old = repository.identity, let identity, old != identity { repository = Repository(path: path) }
+            if repository.tree == nil, let snapshot = pause?.snapshot {
+                repository.tree = snapshot.tree
+                repository.localCheckedAt = snapshot.localCheckedAt
+                repository.localIssue = snapshot.localIssue
+                repository.remote = snapshot.remote
+                if snapshot.path == path { repository.layout = snapshot.layout }
+            }
+            repository.identity = identity
+            repository.isPaused = pause != nil
+            repository.isUnavailable = !available.contains(path)
+            next[path] = repository
+        }
+        items = next
+        revisions = revisions.filter { next[$0.key] != nil }
         repositories = items.values.sorted {
             if $0.name.localizedStandardCompare($1.name) == .orderedSame { return $0.path < $1.path }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
-    private func checkRepositories(fetch: Bool, force: Bool, version: Int) async {
+    private func checkRepositories(fetch: Bool, force: Bool, selected: Set<String>?, version: Int,
+                                   batch: RemoteFetchBatch) async {
         gitAvailable = checker.isGitAvailable
         let checker = self.checker
-        var remaining = repositories.makeIterator()
-        var positions = Dictionary(uniqueKeysWithValues: repositories.enumerated().map { ($0.element.id, $0.offset) })
+        let snapshot = repositories
+        var remaining = snapshot.lazy.filter {
+            !$0.isPaused && !$0.isUnavailable && (selected?.contains($0.path) ?? true)
+        }.makeIterator()
+        let positions = Dictionary(uniqueKeysWithValues: repositories.enumerated().map { ($0.element.id, $0.offset) })
         await withTaskGroup(of: Repository.self) { group in
             for _ in 0..<3 {
                 guard let repository = remaining.next() else { break }
-                group.addTask { await checker.check(repository, fetch: fetch, force: force) }
+                group.addTask { await checker.check(repository, fetch: fetch, force: force, batch: batch) }
             }
             while let result = await group.next() {
                 guard revision == version else {
                     group.cancelAll()
                     break
                 }
-                if let index = positions.removeValue(forKey: result.id) {
+                if let index = positions[result.id] {
+                    // A fetch may have completed while this local snapshot was being read.
+                    var result = result
+                    if let current = items[result.path], current.remote.upstream == result.remote.upstream,
+                       current.remote != snapshot[index].remote,
+                       checker is any IndependentRemoteChecking {
+                        result.remote = current.remote
+                        readyChecks.insert(result.path)
+                    }
                     items[result.id] = result
                     repositories[index] = result
+                    revisions[result.id, default: 0] += 1
                     checkedCount += 1
                 }
                 if let repository = remaining.next() {
-                    group.addTask { await checker.check(repository, fetch: fetch, force: force) }
+                    group.addTask { await checker.check(repository, fetch: fetch, force: force, batch: batch) }
                 }
             }
         }
+        if revision == version { updateWatches() }
+    }
+
+    private func startRemote(_ checker: any IndependentRemoteChecking, force: Bool, paths: Set<String>? = nil) {
+        guard !sleeping else { return }
+        if remoteRefreshing {
+            if let paths { queuedRemotePaths.formUnion(paths) }
+            else { queuedRemoteForce = queuedRemoteForce || force }
+            return
+        }
+        let eligible = repositories.filter {
+            !$0.isPaused && !$0.isUnavailable && $0.remote.upstream?.remote != nil
+                && $0.remote.upstream?.remote != "." && (paths?.contains($0.path) ?? true)
+        }
+        guard !eligible.isEmpty else {
+            if paths == nil { setDeadlines(for: .remote, from: Date()) }
+            return
+        }
+        remoteRefreshing = true
+        let batch = RemoteFetchBatch()
+        self.batch = batch
+        let version = revision
+        remoteWork = Task {
+            var remaining = eligible.makeIterator()
+            await withTaskGroup(of: (String, RemoteObservation?).self) { group in
+                for _ in 0..<2 {
+                    guard let repository = remaining.next() else { break }
+                    group.addTask { (repository.path, await checker.observeRemote(repository, force: force, batch: batch)) }
+                }
+                while let (path, observation) = await group.next() {
+                    guard revision == version else {
+                        group.cancelAll()
+                        break
+                    }
+                    if let observation { await apply(observation, path: path, version: version, checker: checker) }
+                    if let repository = remaining.next() {
+                        group.addTask { (repository.path, await checker.observeRemote(repository, force: force, batch: batch)) }
+                    }
+                }
+            }
+            remoteRefreshing = false
+            remoteWork = nil
+            self.batch = nil
+            if revision == version, paths == nil { setDeadlines(for: .remote, from: Date()) }
+            if queuedRemoteForce || !queuedRemotePaths.isEmpty {
+                let paths = queuedRemoteForce ? nil : queuedRemotePaths
+                queuedRemoteForce = false
+                queuedRemotePaths = []
+                startRemote(checker, force: true, paths: paths)
+            }
+            armSchedule()
+        }
+    }
+
+    private func apply(_ observation: RemoteObservation, path: String, version: Int,
+                       checker: any IndependentRemoteChecking) async {
+        // Retry the comparison against a newer local snapshot if an event arrived during the comparison.
+        for _ in 0..<3 {
+            guard version == revision, let sample = items[path], !sample.isPaused, !sample.isUnavailable else { return }
+            let generation = revisions[path]
+            guard let remote = await checker.applyRemote(observation, to: sample) else { return }
+            guard version == revision else { return }
+            guard generation == revisions[path], let index = repositories.firstIndex(where: { $0.path == path }) else { continue }
+            var result = sample
+            result.remote = remote
+            items[path] = result
+            repositories[index] = result
+            return
+        }
+    }
+
+    private func updateWatches() {
+        guard started, !sleeping, preferences.filesystemMonitoring else {
+            watcher.stop()
+            return
+        }
+        var roots = Set(folders.filter { $0.availability != .unavailable }.map(\.path))
+        metadataOwners = [:]
+        for repository in repositories where !repository.isPaused && !repository.isUnavailable {
+            let metadata = repository.layout.map { [$0.directory, $0.commonDirectory] } ?? [repository.path + "/.git"]
+            for directory in Set(metadata) {
+                metadataOwners[directory, default: []].insert(repository.path)
+                roots.insert(directory)
+            }
+        }
+        watcher.watch(roots) { [weak self] events in self?.receive(events) }
+    }
+
+    private func receive(_ events: [FilesystemEvent]) {
+        guard !sleeping, preferences.filesystemMonitoring else { return }
+        if bufferedEvents.count + events.count > 8192 {
+            bufferedEvents = [FilesystemEvent(path: "/", requiresReconciliation: true)]
+        } else {
+            bufferedEvents.append(contentsOf: events)
+        }
+        let now = ContinuousClock.now
+        let began = firstEvent ?? now
+        firstEvent = began
+        eventTimer?.cancel()
+        eventTimer = Task { [weak self] in
+            do { try await Task.sleep(until: min(now + .milliseconds(500), began + .seconds(1)), clock: .continuous) }
+            catch { return }
+            await self?.flushEvents()
+        }
+    }
+
+    private func flushEvents() async {
+        firstEvent = nil
+        let version = revision
+        let events = bufferedEvents
+        bufferedEvents = []
+        let rules = preferences.exclusions
+        let roots = folders.map(\.path)
+        let items = self.items
+        let owners = metadataOwners
+        let changes = await Task.detached(priority: .utility) {
+            FilesystemInvalidation.route(events, roots: roots, rules: rules, items: items, metadataOwners: owners)
+        }.value
+        guard version == revision, !sleeping, preferences.filesystemMonitoring,
+              !changes.checks.isEmpty || !changes.scans.isEmpty else { return }
+        readyChecks.formUnion(changes.checks)
+        readyScans.formUnion(changes.scans)
+        if !localRefreshing { enqueue([]) }
     }
 
     private func setDeadlines(for scope: Scope, from date: Date) {
@@ -167,16 +493,18 @@ public final class Monitor {
 
     private func armSchedule() {
         schedule?.cancel()
-        guard !folders.isEmpty, !isRefreshing else { return }
-        let delay = max(0, min(localDue, remoteDue, discoveryDue).timeIntervalSinceNow)
+        guard !sleeping, !folders.isEmpty, !localRefreshing else { return }
+        let remote = remoteRefreshing ? Date.distantFuture : remoteDue
+        let delay = max(0, min(localDue, remote, discoveryDue).timeIntervalSinceNow)
         schedule = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(delay), tolerance: .seconds(2)) } catch { return }
+            do { try await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(250)) } catch { return }
             guard let self else { return }
             let now = Date()
-            var scope: Scope = .local
-            if remoteDue <= now { scope.insert(.remote) }
+            var scope: Scope = []
+            if localDue <= now { scope.insert(.local) }
+            if !remoteRefreshing, remoteDue <= now { scope.insert(.remote) }
             if discoveryDue <= now { scope.insert(.discovery) }
-            enqueue(scope)
+            if scope.isEmpty { armSchedule() } else { enqueue(scope) }
         }
     }
 }

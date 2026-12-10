@@ -15,8 +15,11 @@ build=$(plutil -extract CFBundleVersion raw "$project_plist")
 public_key=$(plutil -extract SUPublicEDKey raw "$project_plist")
 bundle_version=$(plutil -extract CFBundleShortVersionString raw "$project_plist")
 release_version() {
-    plutil -extract LookoutReleaseVersion raw "$1" 2>/dev/null ||
-        plutil -extract CFBundleShortVersionString raw "$1"
+    local version
+    if ! version=$(plutil -extract LookoutReleaseVersion raw "$1" 2>/dev/null); then
+        version=$(plutil -extract CFBundleShortVersionString raw "$1") || return
+    fi
+    printf '%s\n' "$version"
 }
 [[ "$version" == "$(release_version "$project_plist")" ]]
 [[ "$bundle_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
@@ -24,7 +27,9 @@ release_version() {
 [[ "$build" =~ ^[1-9][0-9]*$ ]]
 if [[ ${LOOKOUT_STAGE_ONLY:-} != 1 ]]; then
     [[ "$(git rev-parse "$tag^{commit}")" == "$(git rev-parse HEAD)" ]]
-    git merge-base --is-ancestor HEAD origin/main
+    git diff --quiet HEAD --
+    [[ -z "$(git ls-files --others --exclude-standard)" ]]
+    scripts/verify-release-commit.sh HEAD "$tag"
 fi
 
 output=${LOOKOUT_OUTPUT_DIR:-dist}
@@ -73,17 +78,39 @@ sign() {
     fi
 }
 
+# Verify the configured identity against the app’s trust anchor before signing its assets.
+if [[ -n ${LOOKOUT_SPARKLE_PRIVATE_KEY:-} ]]; then
+    printf 'Lookout Sparkle signing identity check\n' > "$work/key-check"
+    signature=$(sign sign_update -p "$work/key-check")
+    swift scripts/verify-signature.swift "$public_key" "$signature" "$work/key-check"
+else
+    [[ "$("$sparkle/generate_keys" --account "$bundle" -p)" == "$public_key" ]]
+fi
+
 download_asset() {
     release download "$1" --pattern "$2" --dir "$3" --skip-existing
 }
 
 # Always prefer any existing release asset. A retry never changes its bytes.
+remote_archive=false
 if [[ -s "$work/current.json" ]]; then
     if download_asset "$tag" "$name.dmg" "$work"; then
+        remote_archive=true
         if [[ -f "$archive" ]]; then cmp "$archive" "$work/$name.dmg"; else cp "$work/$name.dmg" "$archive"; fi
     elif [[ "$published" == True ]]; then
         echo "Published DMG is unavailable." >&2
         exit 1
+    fi
+fi
+if [[ ${LOOKOUT_STAGE_ONLY:-} != 1 && "$remote_archive" == false ]]; then
+    commit=$(git rev-parse HEAD)
+    if [[ -e "$archive" || -e "$output/Lookout.app" ]]; then
+        if [[ ! -f "$output/.release-commit" || "$(cat "$output/.release-commit")" != "$commit" ]]; then
+            echo "Choose a fresh output directory for production packaging from the reviewed commit." >&2
+            exit 1
+        fi
+    else
+        printf '%s\n' "$commit" > "$output/.release-commit"
     fi
 fi
 if [[ ! -f "$archive" ]]; then

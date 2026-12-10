@@ -24,15 +24,33 @@ Keep an offline backup of the original identity. On a trusted Mac, mount an encr
 
 ## Publish and deploy
 
-1. Set `CFBundleShortVersionString` and a strictly increasing positive integer `CFBundleVersion` in [Resources/Info.plist](../Resources/Info.plist). Update the changelog, README and versioned Markdown and HTML notes in `docs/releases/`. Run the tests in [TESTING.md](TESTING.md).
-2. Submit the changes through a pull request. After review and merge, create and push the matching tag from the exact reviewed commit on main.
-3. For Keychain signing, check out the tagged commit and run `scripts/stage-release.sh v0.0.1 prerelease`. The script runs tests, packages as needed, generates and signs the appcast and notes, validates the bundle and archive, and publishes the verified assets through a draft. Retry with the same tag and channel to reuse existing asset bytes. Use `LOOKOUT_STAGE_ONLY=1` to prepare locally before merge without tagging or publishing.
-4. Dispatch the **Publish Lookout** workflow on `main` with the same tag and channel and `mode=deploy`. It verifies the release’s existing snapshot, deploys it to GitHub Pages and verifies the public HTTPS resources without a release credential. Keep older stable entries in every new feed.
-5. Confirm the workflow’s verification job passed. Check the release, DMG and [appcast](https://matthewjrallen.github.io/lookout/appcast.xml). A publish retry must reuse any previously published DMG. An earlier tag cannot replace the site of a newer release.
+### Before merge
 
-If the repository owner has provisioned the existing private key as the encrypted secret `LOOKOUT_SPARKLE_PRIVATE_KEY` in the protected `production` Actions environment, `mode=publish` builds, signs, publishes and deploys in one run. Protect that environment with appropriate reviewers and branch restrictions. Optional Apple CI credentials are configured in [release.yml](../.github/workflows/release.yml). The `deploy` path uses only public verification material and the read-only GitHub Actions token.
+Create a `release/<version>` branch from current `origin/main`. Set the matching `CFBundleShortVersionString` and increment `CFBundleVersion`. Update the changelog, README and both versioned release notes. Run the tests, build the universal app and package a local DMG. Open a pull request against main and wait for the repository owner to review and merge it. The release tag, GitHub release and public Pages deployment belong to the post-merge phase.
 
-Use `stable` only with explicit approval. Sparkle receives the explicit `stable` or `prerelease` channel element for each release. Stable clients allow the stable channel, and pre-release clients allow both. Older notes, checksums and feed items are carried forward by the signed site snapshot. Deltas are disabled for 0.0.1. The site includes the signed feed and versioned notes, the public EdDSA key and matching checksums.
+### After merge with the original macOS Keychain identity
+
+Use the approved merge commit SHA from GitHub. The release gate verifies that the commit is on main’s first-parent history, introduces the matching version and a higher build, and contains both notes files. Use a merge or squash commit that includes the version bump.
+
+```sh
+git fetch origin main --tags
+scripts/verify-release-commit.sh <approved-merge-sha> v0.0.2
+git tag -a v0.0.2 <approved-merge-sha> -m "Lookout 0.0.2"
+git push origin refs/tags/v0.0.2
+git switch --detach v0.0.2
+LOOKOUT_OUTPUT_DIR=dist/production-0.0.2 scripts/stage-release.sh v0.0.2 prerelease
+gh workflow run release.yml --ref main -f tag=v0.0.2 -f channel=prerelease -f mode=deploy
+```
+
+Use a fresh output directory for the first publication. The staging script tests, packages, signs and verifies the final assets before publishing through a draft. Keep the same directory, tag and channel when retrying. If the tag or immutable assets already exist, verify they match and resume from the failed step. `LOOKOUT_STAGE_ONLY=1` prepares a local snapshot for testing when the existing signing identity is available.
+
+### GitHub Actions signing
+
+The owner can enable automatic pre-releases with repository variable `LOOKOUT_AUTOMATIC_RELEASE=true` after provisioning the existing `LOOKOUT_SPARKLE_PRIVATE_KEY` in the protected `production` environment. A merged same-repository `release/<version>` pull request qualifies only when the branch version equals the version introduced by its approved main commit. The workflow uses that exact commit, creates the matching tag if necessary, and publishes a pre-release. Ordinary pull requests never meet these conditions. Restrict the production environment to main and require the appropriate reviewers. For manual CI signing, create the reviewed tag and dispatch **Publish Lookout** on main with `mode=publish`.
+
+The `deploy` job uses only public verification material and the read-only GitHub Actions token. Verify the workflow’s final job passed and check the release, DMG and [appcast](https://matthewjrallen.github.io/lookout/appcast.xml). An earlier release cannot replace a newer deployment.
+
+Use `stable` only with explicit approval. Sparkle receives the explicit `stable` or `prerelease` channel element for each release. Stable clients allow the stable channel, and pre-release clients allow both. Older notes, checksums and feed items are carried forward by the signed site snapshot. The release script publishes full DMGs with deltas disabled. The site includes the signed feed and versioned notes, the public EdDSA key and matching checksums.
 
 References are the [Sparkle setup guide](https://sparkle-project.org/documentation/), [publishing guide](https://sparkle-project.org/documentation/publishing/) and [customisation guide](https://sparkle-project.org/documentation/customization/).
 

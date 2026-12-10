@@ -36,6 +36,7 @@ Never commit or push changes directly to `main`. Never force-push `main`, delete
 
 - Before merge: build, test, prepare release metadata, and open the PR. Local test packages and non-production CI artifacts are permitted. Do not publish a production release, create/push a production version tag, or change the production Sparkle feed.
 - After merge: a versioned release may be published only from the exact reviewed commit now on `main`, through the established release workflow. A merged versioned release PR may trigger a configured release workflow or a subsequent explicitly requested release session. Do not assume a workflow ran successfully; verify it.
+- Automatic publication requires the protected production signing environment and explicit opt-in through `LOOKOUT_AUTOMATIC_RELEASE`. Only same-repository `release/<version>` pull requests merged to `main` qualify. The reviewed commit must introduce the matching version and a higher build number.
 - Documentation-only or non-versioned PRs must not automatically produce app releases.
 - If a release needs further source changes after merge, use another branch and PR. Never amend `main` directly or move an existing release tag.
 - These rules supersede old direct-to-main instructions. If any release script or documentation conflicts, correct it on the task branch and include the correction in the PR.

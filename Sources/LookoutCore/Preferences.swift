@@ -24,15 +24,50 @@ public final class Preferences {
         didSet { defaults.set(paths, forKey: "monitoredFolders") }
     }
 
+    public var filesystemMonitoring: Bool {
+        didSet { defaults.set(filesystemMonitoring, forKey: "filesystemMonitoring") }
+    }
+    public var exclusions: DirectoryExclusions {
+        didSet {
+            defaults.set(exclusions.disabledDefaults.sorted(), forKey: "disabledDefaultExclusions")
+            defaults.set(exclusions.names.sorted(), forKey: "excludedDirectoryNames")
+            defaults.set(exclusions.paths.sorted(), forKey: "excludedDirectoryPaths")
+        }
+    }
+    public private(set) var excluded: [RepositoryPreference] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(excluded), forKey: "excludedRepositories") }
+    }
+    private(set) var paused: [PausedRepository] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(paused), forKey: "pausedRepositories") }
+    }
+
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
         defaults.register(defaults: [
             "showCount": true, "includesPreReleases": previewDefault,
-            "localInterval": 30, "remoteInterval": 300, "discoveryInterval": 300
+            "filesystemMonitoring": true, "localInterval": 30, "remoteInterval": 300, "discoveryInterval": 300
         ])
+        filesystemMonitoring = defaults.bool(forKey: "filesystemMonitoring")
+        var rules = DirectoryExclusions()
+        rules.disabledDefaults = Set(defaults.stringArray(forKey: "disabledDefaultExclusions") ?? [])
+        rules.names = Set(defaults.stringArray(forKey: "excludedDirectoryNames") ?? [])
+        rules.paths = Set(defaults.stringArray(forKey: "excludedDirectoryPaths") ?? [])
+        exclusions = rules
+        func records(_ key: String) -> [RepositoryPreference] {
+            guard let data = defaults.data(forKey: key) else { return [] }
+            return (try? PropertyListDecoder().decode([RepositoryPreference].self, from: data)) ?? []
+        }
+        excluded = records("excludedRepositories")
+        if let data = defaults.data(forKey: "pausedRepositories") {
+            paused = (try? PropertyListDecoder().decode([PausedRepository].self, from: data)) ?? []
+        } else {
+            paused = []
+        }
         showCount = defaults.bool(forKey: "showCount")
         includesPreReleases = defaults.bool(forKey: "includesPreReleases")
-        paths = defaults.stringArray(forKey: "monitoredFolders") ?? []
+        paths = Array(Set((defaults.stringArray(forKey: "monitoredFolders") ?? []).map {
+            RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: $0))
+        })).sorted()
         intervals = RefreshIntervals(
             local: max(15, defaults.integer(forKey: "localInterval")),
             remote: max(60, defaults.integer(forKey: "remoteInterval")),
@@ -55,9 +90,49 @@ public final class Preferences {
         intervals = .defaults
     }
 
+    func setPaused(_ repository: Repository, _ value: Bool) {
+        paused.removeAll { $0.preference.matches(path: repository.path, identity: repository.identity) }
+        if value {
+            let preference = RepositoryPreference(path: repository.path, identity: repository.identity)
+            paused.append(PausedRepository(preference: preference, snapshot: repository))
+        }
+    }
+
+    func exclude(_ repository: Repository) {
+        excluded.removeAll { $0.matches(path: repository.path, identity: repository.identity) }
+        excluded.append(RepositoryPreference(path: repository.path, identity: repository.identity))
+    }
+
+    func restore(_ record: RepositoryPreference) {
+        excluded.removeAll { $0 == record }
+        paused.removeAll { $0.preference.matches(path: record.path, identity: record.identity) }
+    }
+
+    func updatePaths(_ identities: [String: String]) {
+        func updated(_ records: [RepositoryPreference]) -> [RepositoryPreference] {
+            records.map { item in
+                guard let identity = item.identity, let moved = identities[identity], moved != item.path else { return item }
+                return RepositoryPreference(path: moved, identity: identity)
+            }
+        }
+        let movedExclusions = updated(excluded)
+        let movedPauses = paused.map { item in
+            var item = item
+            item.preference = updated([item.preference])[0]
+            return item
+        }
+        if excluded != movedExclusions { excluded = movedExclusions }
+        if paused != movedPauses { paused = movedPauses }
+    }
+
     func savedFolders() -> [MonitoredFolder] {
         let members = defaults.dictionary(forKey: "discoveredRepositories") as? [String: [String]] ?? [:]
-        return paths.map { MonitoredFolder(path: $0, repositories: Set(members[$0] ?? [])) }
+        let canonical = Dictionary(members.map { key, paths in
+            (RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: key)), Set(paths.map {
+                RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: $0))
+            }))
+        }, uniquingKeysWith: { $0.union($1) })
+        return paths.map { MonitoredFolder(path: $0, repositories: canonical[$0] ?? []) }
     }
 
     func saveMembership(_ folders: [MonitoredFolder]) {

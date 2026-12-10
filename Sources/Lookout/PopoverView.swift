@@ -18,7 +18,8 @@ struct PopoverView: View {
                 if !monitor.repositories.isEmpty { overview.padding(.horizontal, 16).padding(.vertical, 11) }
                 if !monitor.gitAvailable {
                     banner("Git is unavailable", "Install Git to check your repositories.", icon: "exclamationmark.circle")
-                } else if !monitor.repositories.isEmpty && monitor.repositories.allSatisfy({ !$0.isSynchronized &&
+                } else if !monitor.repositories.isEmpty && monitor.repositories.contains(where: { !$0.isPaused && $0.remote.issue?.isConfiguration != true })
+                    && monitor.repositories.filter({ !$0.isPaused }).allSatisfy({ !$0.isSynchronized &&
                     ($0.remote.divergence == nil || $0.remote.needsRemoteCheck || $0.remote.isStale) }) {
                     banner("Remote status is unavailable", "See each repository for its upstream or check status.",
                            icon: "cloud.slash")
@@ -84,15 +85,17 @@ struct PopoverView: View {
     private var repositoryList: some View {
         let needs = monitor.repositories.filter(\.needsAttention)
         let current = monitor.repositories.filter(\.isSynchronized)
-        let unknown = monitor.repositories.filter { !$0.needsAttention && !$0.isSynchronized }
+        let unknown = monitor.repositories.filter { !$0.isPaused && !$0.needsAttention && !$0.isSynchronized }
+        let paused = monitor.repositories.filter(\.isPaused)
         // Cap the viewport while keeping short lists compact and expandable by scrolling.
-        let sectionCount = [needs, current, unknown].filter { !$0.isEmpty }.count
+        let sectionCount = [needs, current, unknown, paused].filter { !$0.isEmpty }.count
         let height = min(CGFloat(360), CGFloat(monitor.repositories.count * 70 + sectionCount * 23 + 12))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 11) {
                 section("Needs attention", repositories: needs)
                 section("Up to date", repositories: current)
-                section("Unknown or unavailable", repositories: unknown)
+                section("Other repositories", repositories: unknown)
+                section("Paused", repositories: paused)
             }
             .padding(.horizontal, 16).padding(.bottom, 12)
         }
@@ -108,6 +111,13 @@ struct PopoverView: View {
                     ForEach(repositories) { repository in
                         if repository.id != repositories.first?.id { Divider().padding(.leading, 10) }
                         RepositoryRow(repository: repository)
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                Button(repository.isPaused ? "Resume Monitoring" : "Pause Monitoring") {
+                                    monitor.setPaused(repository.path, !repository.isPaused)
+                                }
+                                Button("Exclude Repository") { monitor.exclude(repository.path) }
+                            }
                     }
                 }
                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
@@ -204,6 +214,11 @@ private struct RepositoryRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 7) {
                 Text(repository.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if repository.layout?.kind == .worktree {
+                    typeIndicator("Linked worktree", icon: "arrow.triangle.branch")
+                } else if repository.layout?.kind == .submodule {
+                    typeIndicator("Git submodule", icon: "square.stack")
+                }
                 Spacer(minLength: 4)
                 if let branch = repository.tree?.branchLabel {
                     Label(branch, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -230,13 +245,19 @@ private struct RepositoryRow: View {
             if let conflicts = repository.tree?.conflicts, conflicts > 0 {
                 mark("\(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")", "exclamationmark.circle.fill", .red)
             }
-            if let issue = repository.localIssue {
+            if repository.isPaused {
+                mark(repository.localCheckedAt == nil ? "Paused" : "Paused · cached status", "pause.circle", .secondary)
+            }
+            if repository.isUnavailable {
+                mark("Repository unavailable", "folder.badge.questionmark", .secondary)
+            } else if let issue = repository.localIssue {
                 mark(issue.label, "exclamationmark.circle", issue == .folderUnavailable ? .secondary : .red)
             }
             if let issue = repository.remote.issue {
                 let detail = repository.remote.isStale ? "\(issue.label) · stale" : issue.label
                 mark(detail, "cloud.slash", .secondary)
-            } else if (repository.remote.divergence == nil || repository.remote.needsRemoteCheck) && repository.localIssue == nil {
+            } else if !repository.isPaused && !repository.isUnavailable
+                        && (repository.remote.divergence == nil || repository.remote.needsRemoteCheck) && repository.localIssue == nil {
                 mark("Remote status unknown", "cloud", .secondary)
             }
         }
@@ -251,9 +272,18 @@ private struct RepositoryRow: View {
         if let upstream = repository.remote.upstream?.label ?? repository.tree?.upstream {
             lines.append("Upstream · \(upstream)")
         }
-        if let local = repository.localCheckedAt { lines.append("Local · \(local.formatted())") }
-        if let remote = repository.remote.checkedAt { lines.append("Remote · \(remote.formatted())") }
+        lines.append("Last successful local check · " + (repository.localCheckedAt?.formatted() ?? "Never"))
+        lines.append("Last successful remote fetch · " + (repository.remote.checkedAt?.formatted() ?? "Never"))
+        if repository.remote.divergence != nil {
+            lines.append(repository.remote.comparisonIsLocal ? "Compared with locally observed upstream" : "Compared with fetched upstream")
+        }
+        if repository.isPaused || repository.isUnavailable { lines.append("Showing the last available status") }
         return lines.joined(separator: "\n")
+    }
+
+    private func typeIndicator(_ title: String, icon: String) -> some View {
+        Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
+            .accessibilityLabel(title).help(title)
     }
 
     private func mark(_ title: String, _ icon: String, _ color: Color, detail: String? = nil) -> some View {

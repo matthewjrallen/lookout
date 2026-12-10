@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 struct CommandResult: Sendable {
     let code: Int32
@@ -12,17 +13,24 @@ enum ProcessRunner {
     static func run(
         _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval
     ) async -> CommandResult {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(returning: execute(executable, arguments, environment, timeout))
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: execute(executable, arguments, environment, timeout, cancelled))
+                }
             }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
         }
     }
 
     private static func execute(
-        _ executable: String, _ arguments: [String], _ environment: [String: String], _ timeout: TimeInterval
+        _ executable: String, _ arguments: [String], _ environment: [String: String], _ timeout: TimeInterval,
+        _ cancelled: OSAllocatedUnfairLock<Bool>
     ) -> CommandResult {
         let failure = CommandResult(code: -1, output: Data(), error: Data(), expired: false)
+        guard !cancelled.withLock({ $0 }) else { return failure }
         let output = Pipe()
         let error = Pipe()
         let outputFD = output.fileHandleForReading.fileDescriptor
@@ -66,15 +74,17 @@ enum ProcessRunner {
         var childExited = false
 
         while !(childExited && descriptors.allSatisfy({ $0.fd < 0 })) {
-            if ProcessInfo.processInfo.systemUptime >= deadline {
+            let expired = ProcessInfo.processInfo.systemUptime >= deadline
+            if expired || cancelled.withLock({ $0 }) {
                 kill(-pid, SIGKILL)
                 if !childExited {
                     while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
                 }
-                return CommandResult(code: -1, output: Data(), error: Data(), expired: true)
+                return CommandResult(code: -1, output: Data(), error: Data(), expired: expired)
             }
 
-            _ = poll(&descriptors, nfds_t(descriptors.count), 50)
+            let wait: Int32 = descriptors.allSatisfy { $0.fd < 0 } ? 5 : 50
+            _ = poll(&descriptors, nfds_t(descriptors.count), wait)
             for index in descriptors.indices where descriptors[index].revents != 0 {
                 let count = read(descriptors[index].fd, &scratch, scratch.count)
                 if count > 0 {
