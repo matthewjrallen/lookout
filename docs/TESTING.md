@@ -28,7 +28,7 @@ The popover content rendered in both light and dark appearances in an isolated w
 
 ## 0.0.2 verification
 
-The 22 default tests pass on Apple Silicon. They include the previous push-detection regressions, native FSEvents without a popover, debounce and dropped-event reconciliation, shared worktree fetches, nested detached submodules, pause and exclusion persistence after a directory move, periodic fallback, remote retry and recovery, and local updates during a blocked fetch. Login registration and wake handling are exercised using test services and synthetic lifecycle events.
+The 24 default tests pass on Apple Silicon. They include the previous push-detection regressions, native FSEvents without a popover, debounce and dropped-event reconciliation, shared worktree fetches and filesystem events, nested detached submodules, pause and exclusion persistence after a directory move, periodic fallback, remote timeouts, retry and recovery, and local updates during a blocked fetch. Login registration and wake handling are exercised using test services and synthetic lifecycle events.
 
 ### Collection benchmark
 

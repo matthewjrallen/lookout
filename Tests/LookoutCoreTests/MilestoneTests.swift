@@ -84,6 +84,35 @@ struct MilestoneTests {
         #expect(try String(contentsOf: calls, encoding: .utf8) == "fetch\n")
     }
 
+    @MainActor
+    @Test func nativeSharedReferenceEventsRefreshBothWorktreesWithoutFetching() async throws {
+        let fixture = try Fixture()
+        let repo = try fixture.repository("collection/primary")
+        let linked = repo.deletingLastPathComponent().appendingPathComponent("secondary")
+        let bare = fixture.root.appendingPathComponent("bare.git")
+        try fixture.run(fixture.root, "init", "--bare", "--initial-branch=trunk", bare.path)
+        try fixture.run(repo, "remote", "add", "server", bare.path)
+        try fixture.run(repo, "push", "-u", "server", "trunk")
+        try fixture.run(repo, "worktree", "add", "-b", "linked", linked.path, "trunk")
+        try fixture.run(linked, "branch", "--set-upstream-to=server/trunk")
+
+        let (preferences, defaults, suite) = try settings(for: repo.deletingLastPathComponent())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monitor = Monitor(preferences: preferences, checker: GitClient(executable: fixture.git))
+        monitor.start()
+        try await until { monitor.repositories.count == 2 && monitor.repositories.allSatisfy(\.isSynchronized) }
+        let fetches = monitor.repositories.map { $0.remote.checkedAt }
+        try fixture.commit("published", in: repo)
+        try fixture.run(repo, "push")
+        try fixture.run(repo, "pack-refs", "--all")
+        try await until {
+            monitor.repositories.first { $0.name == "secondary" }?.remote.divergence?.behind == 1
+                && monitor.repositories.first { $0.name == "primary" }?.isSynchronized == true
+        }
+        #expect(monitor.repositories.map { $0.remote.checkedAt } == fetches)
+        #expect(monitor.summary.incoming == 1)
+    }
+
     @Test func initialisedAndNestedSubmodulesCanBeDetachedAndRemainIndependent() async throws {
         let fixture = try Fixture()
         let leaf = try fixture.repository("leaf")
@@ -226,6 +255,15 @@ struct MilestoneTests {
         try await until { monitor.summary.uncommitted == 0 }
         try fixture.run(repo, "stash", "apply")
         try await until { monitor.summary.uncommitted == 1 }
+        try fixture.run(repo, "restore", "initial")
+        let peer = fixture.root.appendingPathComponent("peer")
+        try fixture.run(fixture.root, "clone", "--branch", "trunk", bare.path, peer.path)
+        try fixture.commit("incoming", in: peer)
+        try fixture.run(peer, "push")
+        try fixture.run(repo, "pull", "--ff-only")
+        let pulled = try fixture.run(repo, "rev-parse", "HEAD").trimmingCharacters(in: .newlines)
+        try await until { monitor.repositories.first?.tree?.head == pulled && monitor.summary.uncommitted == 0 }
+        #expect(monitor.repositories.first?.remote.checkedAt == checkedAt)
         let new = try fixture.repository("collection/new repo")
         try await until { monitor.repositories.count == 2 }
         try FileManager.default.removeItem(at: new)
@@ -303,6 +341,34 @@ struct MilestoneTests {
         #expect(recovered.isSynchronized)
         #expect(recovered.remote.retryAfter == nil)
         #expect(recovered.remote.failureCount == 0)
+    }
+
+    @Test func remoteTimeoutKillsItsProcessGroupWhileRetainingLocalStatus() async throws {
+        let fixture = try Fixture()
+        let repo = try fixture.repository("work")
+        let bare = fixture.root.appendingPathComponent("bare.git")
+        try fixture.run(fixture.root, "init", "--bare", bare.path)
+        try fixture.run(repo, "remote", "add", "server", bare.path)
+        try fixture.run(repo, "push", "-u", "server", "trunk")
+        let marker = fixture.root.appendingPathComponent("timed-out-child")
+        let wrapper = try fixture.script("""
+        for argument in "$@"; do
+            if [ "$argument" = fetch ]; then
+                (/bin/sleep 1; /usr/bin/touch '\(marker.path)') & wait
+                exit 128
+            fi
+        done
+        exec '\(fixture.git)' "$@"
+        """)
+        let result = await GitClient(executable: wrapper.path, remoteTimeout: 0.15)
+            .check(Repository(path: repo.path), fetch: true, force: false)
+        #expect(result.localIssue == nil)
+        #expect(result.localCheckedAt != nil)
+        #expect(result.remote.issue == .timedOut)
+        #expect(result.remote.retryAfter != nil)
+        #expect(result.remote.checkedAt == nil)
+        try await Task.sleep(for: .seconds(1))
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
     @MainActor
