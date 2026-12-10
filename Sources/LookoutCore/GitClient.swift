@@ -106,7 +106,33 @@ public struct GitClient: IndependentRemoteChecking {
         result.localCheckedAt = Date()
         result.localIssue = nil
         let path = result.path
-        switch await resolveUpstream(executable, path, tree) {
+        let config = await run(executable, path, [
+            "config", "--null", "--get-regexp", #"^(branch\..*\.(remote|merge)|remote\..*\.url)$"#
+        ])
+        let settings = config.output.split(separator: 0).compactMap { item -> (key: String, value: String)? in
+            guard let separator = item.firstIndex(of: 10) else { return nil }
+            return (String(decoding: item[..<separator], as: UTF8.self),
+                    String(decoding: item[item.index(after: separator)...], as: UTF8.self))
+        }
+        if [0, 1].contains(config.code) {
+            var links: [String: RemoteLink] = [:]
+            for (key, location) in settings where key.hasPrefix("remote.") && key.hasSuffix(".url") {
+                let name = String(key.dropFirst(7).dropLast(4))
+                if links[name] == nil { links[name] = RemoteLink(name: name, location: location) }
+            }
+            result.developmentRemotes = links.values.sorted { $0.name < $1.name }
+        }
+        let fingerprint = SHA256.hash(data: status.output).description
+        result.localStatusFingerprint = fingerprint
+        if repository.tree != nil, let previous = repository.localStatusFingerprint, previous != fingerprint {
+            result.lastActivity = result.localCheckedAt
+        } else if repository.tree == nil, !tree.isClean {
+            result.lastActivity = result.localCheckedAt
+        }
+        if repository.tree?.head != tree.head || (tree.head != nil && result.lastCommit == nil) {
+            result.lastCommit = tree.head == nil ? nil : await commitDate(executable, path)
+        }
+        switch await resolveUpstream(executable, path, tree, settings: settings, config: config) {
         case .failure(let issue):
             if issue.isConfiguration {
                 result.remote = RemoteStatus(issue: issue)
@@ -126,6 +152,7 @@ public struct GitClient: IndependentRemoteChecking {
             )
             let previousComparison = result.remote.comparisonCommit
             let trackingChanged = result.remote.trackingCommit != tracking
+            if trackingChanged, result.remote.trackingCommit != nil { result.lastActivity = result.localCheckedAt }
             result.remote.trackingCommit = tracking
 
             // A successful fetch supersedes the tracking snapshot. An unchanged tracking
@@ -235,27 +262,26 @@ public struct GitClient: IndependentRemoteChecking {
         return GitLayout(directory: directory, commonDirectory: common, kind: kind)
     }
 
+    private func commitDate(_ executable: String, _ path: String) async -> Date? {
+        let result = await run(executable, path, ["show", "-s", "--format=%ct", "HEAD", "--"])
+        guard result.code == 0,
+              let seconds = TimeInterval(String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .newlines))
+        else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
     private func resolveUpstream(
-        _ executable: String, _ path: String, _ tree: WorkingTree
+        _ executable: String, _ path: String, _ tree: WorkingTree,
+        settings: [(key: String, value: String)], config: CommandResult
     ) async -> Result<Upstream, CheckIssue> {
         guard let branch = tree.branch else { return .failure(.detached) }
         guard tree.head != nil else { return .failure(.unborn) }
-
-        let config = await run(executable, path, [
-            "config", "--null", "--get-regexp", "^branch\\..*\\.(remote|merge)$"
-        ])
         guard [0, 1].contains(config.code) else {
             return .failure(config.expired ? .timedOut : .localFailure)
         }
-        var remote: String?
-        var source: String?
-        for item in config.output.split(separator: 0) {
-            let fields = String(decoding: item, as: UTF8.self).split(separator: "\n", maxSplits: 1)
-            guard fields.count == 2 else { continue }
-            if fields[0] == "branch.\(branch).remote" { remote = String(fields[1]) }
-            if fields[0] == "branch.\(branch).merge", source == nil { source = String(fields[1]) }
-        }
-        guard let remote, let source, source.hasPrefix("refs/") else {
+        guard let remote = settings.last(where: { $0.key == "branch.\(branch).remote" })?.value,
+              let source = settings.first(where: { $0.key == "branch.\(branch).merge" })?.value,
+              source.hasPrefix("refs/") else {
             let remotes = await run(executable, path, ["remote"])
             guard remotes.code == 0 else {
                 return .failure(remotes.expired ? .timedOut : .localFailure)

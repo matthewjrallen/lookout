@@ -1,21 +1,53 @@
 import SwiftUI
 import LookoutCore
 
+// Use SwiftUI's property wrapper on toolchains that also expose the State macro.
+typealias ViewState<Value> = State<Value>
+
 struct PopoverView: View {
     let monitor: Monitor
     let updates: Updates
+    let preferences: Preferences
+    let applications: DeveloperApplications
+    let keyboard: PopoverKeyboard
+    let dismiss: () -> Void
     let addFolder: () -> Void
     let settings: () -> Void
     let about: () -> Void
 
+    @ViewState<String> private var query = ""
+    @ViewState<RepositoryFilter> private var filter: RepositoryFilter = .all
+    @ViewState<String?> private var focusedRepository: String?
+    @ViewState<Bool> private var revealCurrent = false
+    @ViewState<Feedback?> private var feedback: Feedback?
+    @FocusState private var searchFocused: Bool
+
+    private struct Feedback: Identifiable {
+        let id = UUID()
+        let message: String
+        var failure = false
+    }
+
+    private enum RepositoryAction {
+        case editor, terminal, finder
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
+        let list = RepositoryList(
+            repositories: monitor.repositories, folders: monitor.folders, favourites: preferences.favourites,
+            query: query, filter: filter, sort: preferences.repositorySort, grouping: preferences.repositoryGrouping,
+            visibility: revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites
+        )
+        let visible = list.groups.filter { preferences.isGroupExpanded($0.id) }.flatMap(\.repositories)
+        return VStack(spacing: 0) {
             header.padding(.horizontal, 17).padding(.vertical, 14)
             Divider()
             if monitor.repositories.isEmpty && (monitor.gitAvailable || monitor.folders.isEmpty) {
                 placeholder
             } else {
-                if !monitor.repositories.isEmpty { overview.padding(.horizontal, 16).padding(.vertical, 11) }
+                if !monitor.repositories.isEmpty {
+                    controls(list).padding(.horizontal, 16).padding(.vertical, 9)
+                }
                 if !monitor.gitAvailable {
                     banner("Git is unavailable", "Install Git to check your repositories.", icon: "exclamationmark.circle")
                 } else if !monitor.repositories.isEmpty && monitor.repositories.contains(where: { !$0.isPaused && $0.remote.issue?.isConfiguration != true })
@@ -24,12 +56,34 @@ struct PopoverView: View {
                     banner("Remote status is unavailable", "See each repository for its upstream or check status.",
                            icon: "cloud.slash")
                 }
-                if !monitor.repositories.isEmpty { repositoryList }
+                if !monitor.repositories.isEmpty { repositoryList(list) }
+            }
+            if let feedback {
+                Text(feedback.message)
+                    .font(.caption)
+                    .foregroundStyle(feedback.failure ? Color.red : Color.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .task(id: feedback.id) {
+                        do {
+                            try await Task.sleep(for: .seconds(feedback.failure ? 7 : 2))
+                            self.feedback = nil
+                        } catch {}
+                    }
             }
             Divider()
             footer.padding(.horizontal, 16).padding(.vertical, 9)
         }
-        .frame(width: 426)
+        .frame(width: 460)
+        .onReceive(keyboard.opened) {
+            revealCurrent = false
+            if preferences.focusSearch { searchFocused = true }
+        }
+        .onReceive(keyboard.keys) { handle($0, visible: visible) }
+        .onChange(of: visible.map(\.id), initial: true) {
+            if !visible.contains(where: { $0.id == focusedRepository }) { focusedRepository = visible.first?.id }
+        }
     }
 
     private var header: some View {
@@ -58,70 +112,257 @@ struct PopoverView: View {
         .buttonStyle(.borderless)
     }
 
-    private var overview: some View {
-        let summary = monitor.summary
-        return HStack(spacing: 6) {
-            metric("Uncommitted", count: summary.uncommitted, icon: "pencil.line", color: .orange)
-            metric("To push", count: summary.outgoing, icon: "arrow.up", color: .purple)
-            metric("To pull", count: summary.incoming, icon: "arrow.down", color: .blue)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Repository overview")
-    }
-
-    private func metric(_ label: String, count: Int, icon: String, color: Color) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
-            Text(count.formatted()).fontWeight(.semibold).monospacedDigit()
-            Text(label).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .font(.caption)
-        .frame(maxWidth: .infinity, minHeight: 30)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) repositories · \(label)")
-    }
-
-    private var repositoryList: some View {
-        let needs = monitor.repositories.filter(\.needsAttention)
-        let current = monitor.repositories.filter(\.isSynchronized)
-        let unknown = monitor.repositories.filter { !$0.isPaused && !$0.needsAttention && !$0.isSynchronized }
-        let paused = monitor.repositories.filter(\.isPaused)
-        // Cap the viewport while keeping short lists compact and expandable by scrolling.
-        let sectionCount = [needs, current, unknown, paused].filter { !$0.isEmpty }.count
-        let height = min(CGFloat(360), CGFloat(monitor.repositories.count * 70 + sectionCount * 23 + 12))
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 11) {
-                section("Needs attention", repositories: needs)
-                section("Up to date", repositories: current)
-                section("Other repositories", repositories: unknown)
-                section("Paused", repositories: paused)
+    private func controls(_ list: RepositoryList) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Search repositories", text: $query)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                if !query.isEmpty {
+                    Button { query = ""; searchFocused = true } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Clear search")
+                    .accessibilityLabel("Clear search")
+                }
             }
-            .padding(.horizontal, 16).padding(.bottom, 12)
-        }
-        .frame(height: height)
-    }
-
-    @ViewBuilder private func section(_ title: String, repositories: [Repository]) -> some View {
-        if !repositories.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader).padding(.bottom, 4)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(repositories) { repository in
-                        if repository.id != repositories.first?.id { Divider().padding(.leading, 10) }
-                        RepositoryRow(repository: repository)
-                            .contentShape(Rectangle())
-                            .contextMenu {
-                                Button(repository.isPaused ? "Resume Monitoring" : "Pause Monitoring") {
-                                    monitor.setPaused(repository.path, !repository.isPaused)
-                                }
-                                Button("Exclude Repository") { monitor.exclude(repository.path) }
-                            }
+            .padding(7)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+            HStack {
+                Picker("Filter repositories", selection: $filter) {
+                    ForEach(RepositoryFilter.allCases) { option in
+                        Text("\(option.rawValue) (\(list.counts[option, default: 0]))").tag(option)
                     }
                 }
-                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .labelsHidden()
+                if filter != .all {
+                    Button("Reset Filter") { filter = .all }.buttonStyle(.link)
+                }
+                Spacer()
+                Menu {
+                    Picker("Sort", selection: Binding(get: { preferences.repositorySort }, set: { preferences.repositorySort = $0 })) {
+                        ForEach(RepositorySort.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Divider()
+                    Picker("Group", selection: Binding(get: { preferences.repositoryGrouping },
+                                                       set: { preferences.repositoryGrouping = $0 })) {
+                        ForEach(RepositoryGrouping.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    Label("Sort and Group", systemImage: "arrow.up.arrow.down").labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Sort and group repositories")
             }
+            .controlSize(.small)
+        }
+    }
+
+    private func repositoryList(_ list: RepositoryList) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if list.groups.isEmpty {
+                Text(list.hiddenCount > 0 ? "All matching repositories are up to date." : "No repositories match.")
+                    .foregroundStyle(.secondary).padding(.vertical, 8)
+                if list.matchingCount == 0 && (!query.isEmpty || filter != .all) {
+                    Button("Clear Search and Filters") { query = ""; filter = .all }.buttonStyle(.link)
+                }
+            } else {
+                let rows = list.groups.reduce(into: 0) {
+                    if preferences.isGroupExpanded($1.id) { $0 += $1.repositories.count }
+                }
+                let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8))
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
+                            ForEach(list.groups) { group in
+                                groupHeader(group)
+                                if preferences.isGroupExpanded(group.id) {
+                                    ForEach(group.repositories) { repository in
+                                        row(repository, favourite: list.favourites.contains(repository.id))
+                                            .id(repository.id)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    .onChange(of: focusedRepository) {
+                        if let focusedRepository { scroll.scrollTo(focusedRepository) }
+                    }
+                    .frame(height: height)
+                }
+            }
+            if list.hiddenCount > 0 {
+                HStack {
+                    Text("\(list.hiddenCount) up to date and hidden").foregroundStyle(.secondary)
+                    Button("Show", action: { revealCurrent = true }).buttonStyle(.link)
+                }
+                .font(.caption)
+                .padding(.bottom, 6)
+            } else if revealCurrent && preferences.currentVisibility != .show {
+                Button("Restore Saved Visibility") { revealCurrent = false }
+                    .buttonStyle(.link).font(.caption).padding(.bottom, 6)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func groupHeader(_ group: RepositoryList.Group) -> some View {
+        let expanded = preferences.isGroupExpanded(group.id)
+        return Button {
+            preferences.setGroupExpanded(group.id, !expanded)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .frame(width: 12).accessibilityHidden(true)
+                Text(group.name)
+                Spacer()
+                Text("\(group.repositories.count)")
+                    .accessibilityLabel("\(group.repositories.count) repositories")
+                if group.attention > 0 {
+                    Text("· \(group.attention) need attention")
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+
+    private func row(_ repository: Repository, favourite: Bool) -> some View {
+        HStack(spacing: 4) {
+            RepositoryRow(repository: repository, favourite: favourite)
+                .contentShape(Rectangle())
+                .onTapGesture { focusedRepository = repository.id }
+            applicationAction(.editor, repository: repository, iconOnly: true)
+            Menu {
+                repositoryActions(repository, favourite: favourite)
+            } label: {
+                Image(systemName: "ellipsis.circle").frame(width: 17, height: 17)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Repository actions")
+            .accessibilityLabel("Actions for \(repository.name)")
+        }
+        .padding(.trailing, 6)
+        .background(focusedRepository == repository.id ? Color.accentColor.opacity(0.19) : Color.secondary.opacity(0.075),
+                    in: RoundedRectangle(cornerRadius: 7))
+        .contextMenu { repositoryActions(repository, favourite: favourite) }
+    }
+
+    private func applicationAction(_ kind: DeveloperApplicationKind, repository: Repository, iconOnly: Bool = false) -> some View {
+        let app = applications.selected(kind)
+        let label = "Open in " + (app?.name ?? applications.unavailableName(kind))
+        return Button {
+            open(kind == .editor ? .editor : .terminal, repository: repository)
+        } label: {
+            HStack(spacing: 5) {
+                AppActionIcon(app: app, symbol: kind.symbol)
+                if !iconOnly { Text(label) }
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(!canOpen(repository) || app == nil)
+        .help(app == nil ? "Choose an available application in Developer Tools" : label)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool) -> some View {
+        applicationAction(.editor, repository: repository)
+        Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }
+            .disabled(!canOpen(repository))
+        applicationAction(.terminal, repository: repository)
+        remoteAction("Open Remote Repository", repository: repository, symbol: "globe", url: { $0.webURL?.absoluteString }) {
+            if let url = URL(string: $0) { NSWorkspace.shared.open(url) }
+        }
+        Divider()
+        Button("Copy Repository Path") { copy(repository.path, feedback: "Repository path copied") }
+        remoteAction("Copy Remote URL", repository: repository, symbol: "link", url: \.copyURL) {
+            copy($0, feedback: "Remote URL copied")
+        }
+        remoteAction("Copy Repository Web URL", repository: repository, symbol: "link", url: { $0.webURL?.absoluteString }) {
+            copy($0, feedback: "Repository web URL copied")
+        }
+        Divider()
+        Button("Refresh Repository") { monitor.refresh(repository) }
+            .disabled(repository.isPaused || !canOpen(repository))
+        Button(favourite ? "Unpin Repository" : "Pin Repository") { preferences.setFavourite(repository, !favourite) }
+        Button(repository.isPaused ? "Resume Monitoring" : "Pause Monitoring") {
+            monitor.setPaused(repository.path, !repository.isPaused)
+        }
+        Button("Exclude Repository") { monitor.exclude(repository.path) }
+    }
+
+    @ViewBuilder private func remoteAction(_ title: String, repository: Repository, symbol: String,
+                                           url: (RemoteLink) -> String?, action: @escaping (String) -> Void) -> some View {
+        let available = repository.remoteLinks.compactMap { remote in url(remote).map { (remote.name, $0) } }
+        if let preferred = repository.preferredRemoteLink.flatMap(url) {
+            Button { action(preferred) } label: { Label(title, systemImage: symbol) }
+            if available.count > 1 {
+                Menu(title + "…") { remoteChoices(available, action: action) }
+            }
+        } else if !available.isEmpty && repository.remoteLinks.count > 1 {
+            Menu(title) { remoteChoices(available, action: action) }
+        } else {
+            Button(title) {}.disabled(true)
+        }
+    }
+
+    private func remoteChoices(_ choices: [(String, String)], action: @escaping (String) -> Void) -> some View {
+        ForEach(choices, id: \.0) { name, address in
+            Button(name) { action(address) }
+        }
+    }
+
+    private func canOpen(_ repository: Repository) -> Bool {
+        !repository.isUnavailable && repository.localIssue != .folderUnavailable
+    }
+
+    private func open(_ action: RepositoryAction, repository: Repository) {
+        guard canOpen(repository) else {
+            feedback = Feedback(message: "The repository folder is unavailable.", failure: true)
+            return
+        }
+        Task {
+            do {
+                switch action {
+                case .editor: try await applications.open(.editor, repositoryPath: repository.path)
+                case .terminal: try await applications.open(.terminal, repositoryPath: repository.path)
+                case .finder: try await applications.openInFinder(repositoryPath: repository.path)
+                }
+            } catch {
+                feedback = Feedback(message: error.localizedDescription, failure: true)
+            }
+        }
+    }
+
+    private func copy(_ text: String, feedback message: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if pasteboard.setString(text, forType: .string) { feedback = Feedback(message: message) }
+    }
+
+    private func handle(_ key: PopoverKey, visible: [Repository]) {
+        let index = visible.firstIndex { $0.id == focusedRepository }
+        switch key {
+        case .previous, .next:
+            guard !visible.isEmpty else { return }
+            let next = min(visible.count - 1, max(0, (index ?? (key == .next ? -1 : 1)) + (key == .next ? 1 : -1)))
+            focusedRepository = visible[next].id
+        case .editor, .finder, .terminal:
+            guard let index else { return }
+            open(key == .editor ? .editor : key == .finder ? .finder : .terminal, repository: visible[index])
+        case .search:
+            searchFocused = true
+        case .escape:
+            if query.isEmpty { dismiss() }
+            else { query = ""; searchFocused = true }
         }
     }
 
@@ -209,10 +450,12 @@ struct PopoverView: View {
 
 private struct RepositoryRow: View {
     let repository: Repository
+    let favourite: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 7) {
+                if favourite { typeIndicator("Favourite", icon: "pin.fill") }
                 Text(repository.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if repository.layout?.kind == .worktree {
                     typeIndicator("Linked worktree", icon: "arrow.triangle.branch")

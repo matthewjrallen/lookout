@@ -1,3 +1,4 @@
+import KeyboardShortcuts
 import LookoutCore
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct SettingsView: View {
     let monitor: Monitor
     let updates: Updates
     let login: LoginRegistration
+    let applications: DeveloperApplications
     let addFolder: () -> Void
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
@@ -16,10 +18,14 @@ struct SettingsView: View {
             folders.tabItem { Label("Monitored Folders", systemImage: "folder") }
             ExclusionsSettings(preferences: preferences, monitor: monitor)
                 .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }
+            DeveloperToolsSettings(applications: applications)
+                .tabItem { Label("Developer Tools", systemImage: "hammer") }
+            repositorySettings.tabItem { Label("Repository List", systemImage: "list.bullet") }
+            shortcutSettings.tabItem { Label("Keyboard Shortcuts", systemImage: "keyboard") }
             updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .padding(16)
-        .frame(width: 560, height: 420)
+        .frame(width: 860, height: 470)
         .onChange(of: preferences.filesystemMonitoring) { monitor.filesystemMonitoringChanged() }
         .onChange(of: preferences.intervals) { monitor.intervalsChanged() }
     }
@@ -28,6 +34,7 @@ struct SettingsView: View {
         Form {
             Section("Menu bar") {
                 Toggle("Show repository attention count", isOn: $preferences.showCount)
+                Toggle("Focus search when opening Lookout", isOn: $preferences.focusSearch)
             }
             Section("Startup") {
                 Toggle("Launch at Login", isOn: Binding(get: { login.isRegistered }, set: login.setEnabled))
@@ -48,6 +55,44 @@ struct SettingsView: View {
                 interval("Repository discovery", value: $preferences.intervals.discovery, options: [60, 120, 300, 600, 900, 1800])
             }
             Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var repositorySettings: some View {
+        Form {
+            Section("Repository List") {
+                Picker("Sort", selection: $preferences.repositorySort) {
+                    ForEach(RepositorySort.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("Group", selection: $preferences.repositoryGrouping) {
+                    ForEach(RepositoryGrouping.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("Synchronised repositories", selection: $preferences.currentVisibility) {
+                    ForEach(CurrentRepositoryVisibility.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("Show favourites in a separate section", isOn: $preferences.separateFavourites)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var shortcutSettings: some View {
+        Form {
+            Section("Global Shortcut") {
+                KeyboardShortcuts.Recorder("Toggle Lookout", name: .toggleLookout)
+                Text("Open or close Lookout from any app. You can use Hyperkey combinations such as ⌃⌥⇧⌘L.")
+                    .foregroundStyle(.secondary)
+                Button("Clear Shortcut") { KeyboardShortcuts.reset(.toggleLookout) }
+            }
+            Section("In the Popover") {
+                LabeledContent("Select a repository", value: "↑ or ↓")
+                LabeledContent("Open in editor", value: "↩")
+                LabeledContent("Open in Finder", value: "⌘↩")
+                LabeledContent("Open in terminal", value: "⌥↩")
+                LabeledContent("Focus search", value: "⌘L")
+                LabeledContent("Clear search or close Lookout", value: "Esc")
+            }
         }
         .formStyle(.grouped)
     }
@@ -151,9 +196,18 @@ struct AboutView: View {
             Divider()
             Text("Updates powered by Sparkle. Repository status provided by Git.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let license = Bundle.main.url(forResource: "Sparkle-LICENSE", withExtension: "txt") {
-                Link("Sparkle Acknowledgements", destination: license).font(.caption)
+            Text("Global shortcuts use KeyboardShortcuts by Sindre Sorhus (MIT).")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                if let license = Bundle.main.url(forResource: "Sparkle-LICENSE", withExtension: "txt") {
+                    Link("Sparkle Acknowledgements", destination: license)
+                }
+                Link("KeyboardShortcuts", destination: URL(string: "https://github.com/sindresorhus/KeyboardShortcuts")!)
+                if let license = Bundle.main.url(forResource: "KeyboardShortcuts-LICENSE", withExtension: "txt") {
+                    Link("MIT Licence", destination: license)
+                }
             }
+            .font(.caption)
         }
         .padding(24)
         .frame(width: 390)

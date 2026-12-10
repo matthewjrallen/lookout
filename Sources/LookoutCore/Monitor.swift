@@ -77,6 +77,13 @@ public final class Monitor {
     }
 
     public func refresh() { enqueue(.all, force: true) }
+    public func refresh(_ repository: Repository) {
+        guard let current = items[repository.path], !current.isPaused, !current.isUnavailable else { return }
+        readyChecks.insert(current.path)
+        resumed.insert(current.path)
+        enqueue([])
+    }
+
     public func scan() { enqueue(.discovery, retainIfBusy: true) }
 
     public func willSleep() {
@@ -253,7 +260,7 @@ public final class Monitor {
         let independent = checker as? any IndependentRemoteChecking
         if revision == version {
             await checkRepositories(
-                fetch: independent == nil && (scope.contains(.remote) || !resumed.isEmpty), force: force,
+                fetch: independent == nil && (scope.contains(.remote) || !resumed.isEmpty), force: force || !resumed.isEmpty,
                 selected: scope.contains(.local) || scope.contains(.remote) ? nil : selected,
                 version: version, batch: batch
             )
@@ -306,6 +313,10 @@ public final class Monitor {
                 repository.localCheckedAt = snapshot.localCheckedAt
                 repository.localIssue = snapshot.localIssue
                 repository.remote = snapshot.remote
+                repository.developmentRemotes = snapshot.developmentRemotes
+                repository.localStatusFingerprint = snapshot.localStatusFingerprint
+                repository.lastActivity = snapshot.lastActivity
+                repository.lastCommit = snapshot.lastCommit
                 if snapshot.path == path { repository.layout = snapshot.layout }
             }
             repository.identity = identity

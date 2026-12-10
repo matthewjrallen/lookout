@@ -1,6 +1,6 @@
 # Architecture
 
-Lookout targets macOS 14 and later. The SwiftPM executable embeds Sparkle 2.10.1 from its official, checksum-pinned universal XCFramework. The rest of the runtime uses Apple frameworks and installed Git.
+Lookout targets macOS 14 and later. The SwiftPM executable embeds Sparkle 2.10.1 from its official, checksum-pinned universal XCFramework. It uses KeyboardShortcuts for the global toggle, Apple frameworks for the interface and monitoring, and installed Git for repository checks.
 
 ## Discovery and preferences
 
@@ -23,6 +23,16 @@ Local fallback checks, discovery and remote work keep independent deadlines. One
 Git runs with noninteractive credential handling and normal Git transport, certificate and SSH verification. A local subprocess has a 15-second limit and a fetch has a 45-second limit. Timeout or cancellation terminates its process group. Background retries start with a one-minute delay for transient failures or 30 minutes for authentication failures, double on repeated failure, and cap at one hour. Actual attempts follow the configured remote interval. Manual refresh can retry immediately. Failed fetches preserve the last successful fetch timestamp and any available comparison. Successfully reading a local ref does not refresh the network timestamp.
 
 Sleep cancels scheduled work and the event stream. Wake starts one discovery and local reconciliation, and schedules remote work eight seconds later. Fallback scans also recover from missed filesystem or volume notifications.
+
+## Developer workflow
+
+The list builds a projection of monitored repositories. Search and status filters use observed metadata and do not call Git. Grouping chooses the most specific discovered root, and favourites are keyed by the same per-working-tree identity as pause and exclusion records. The list does not change the monitor’s attention count. Sort order, grouping, collapsed groups, synchronised visibility, favourites and search focus use the existing UserDefaults domain.
+
+Local checks reuse Git configuration output to read the first fetch URL for each configured remote and cache only its sanitised copy and supported web forms. Monitoring continues to resolve the actual upstream URL using Git for fetch fingerprints, so Git’s `insteadOf` rules still apply to fetches. The UI uses the configured address for remote actions. HEAD timestamps are read without walking commit history and cached until HEAD changes. Recent activity uses meaningful changes in observed Git status.
+
+Developer Tools resolves installed application bundle identifiers through LaunchServices. A saved choice has a file bookmark and bundle identifier so Lookout can recover a moved, renamed or replaced copy. Lookout passes directory URLs, Warp link components or discrete command-line arguments through NSWorkspace. Unknown terminal bundles have no generic launch fallback because launching an app alone cannot guarantee the starting directory. App choices are scoped to Lookout’s own preferences.
+
+The application delegate registers one Toggle Lookout key-up handler with KeyboardShortcuts and presents the existing NSPopover. A local key monitor routes navigation keys only while that popover has focus. The SwiftPM KeyboardShortcuts 1.15.0 pin supports the standalone Swift toolchain used by the build scripts. Its resources and MIT licence are included in the application bundle.
 
 ## Updates
 

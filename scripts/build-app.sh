@@ -12,12 +12,26 @@ app="$temporary/Lookout.app"
 contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Resources,Frameworks}
 
-# Build slices separately so Apple Command Line Tools suffice without Xcode's universal build driver.
+# The native SwiftPM builder looks for package resources at the root of an
+# app bundle. Use the Apple build engine so Bundle.module finds Resources.
+build_system=xcode
+if [[ $(swift build --help) == *swiftbuild* ]]; then
+    build_system=swiftbuild
+fi
+# Lookout runs on macOS 14 or newer, where the Swift 5.9 runtime is built in.
+# KeyboardShortcuts targets older macOS releases and otherwise requests a
+# Swift 5.6 compatibility archive that newer CLT lacks for Intel.
+build=(swift build --disable-sandbox --build-system "$build_system" -c release
+    -Xswiftc -runtime-compatibility-version -Xswiftc none)
+
+# Build slices separately so Apple Command Line Tools with Swift Build suffice.
 for arch in arm64 x86_64; do
-    swift build --disable-sandbox -c release --arch "$arch" --product Lookout
-    bin=$(swift build --disable-sandbox -c release --arch "$arch" --show-bin-path)
+    "${build[@]}" --arch "$arch" --product Lookout
+    bin=$("${build[@]}" --arch "$arch" --show-bin-path)
     cp "$bin/Lookout" "$temporary/Lookout-$arch"
 done
+ditto "$bin/KeyboardShortcuts_KeyboardShortcuts.bundle" "$contents/Resources/KeyboardShortcuts_KeyboardShortcuts.bundle"
+cp ".build/checkouts/KeyboardShortcuts/license" "$contents/Resources/KeyboardShortcuts-LICENSE.txt"
 lipo -create "$temporary"/Lookout-{arm64,x86_64} -output "$contents/MacOS/Lookout"
 
 sparkle=".build/artifacts/lookout/Sparkle"
