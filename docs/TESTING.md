@@ -17,3 +17,7 @@ Use disposable builds created with `scripts/build-app.sh --test-update BUILD htt
 3. Replace bytes in the served archive while keeping the signed feed unchanged. Confirm Sparkle rejects the download and the installed build stays unchanged.
 4. Restore the exact signed archive, perform the update through Sparkle and confirm the higher build relaunches. Verify the test preferences survived.
 5. Run the release workflow’s public verification job against the real release. Never use a test build or test feed as a release artifact.
+
+## 0.0.1 verification
+
+On Apple Silicon, 11 automated tests passed. The universal DMG mounted with a verified app bundle and an Applications shortcut, and the copied application launched. The build 1 test app found a repository in an isolated monitored folder. In the live Sparkle updater, stable-only mode excluded build 2, enabling pre-releases showed build 2 and its signed notes, and a one-byte modification to the DMG failed validation. Restoring the signed DMG let Sparkle install and relaunch build 2. The monitored folder, menu bar count preference and update preferences survived the upgrade. The test used a loopback feed and left the public version unchanged.

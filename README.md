@@ -114,12 +114,12 @@ The minimum viable application, with a reliable distribution and update pipeline
 - [x] Configurable automatic refresh and manual refresh; display last successful check.
 - [ ] Menu bar attention count and compact repository list.
 - [x] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
-- [ ] Persist preferences across launches and updates.
-- [ ] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
+- [x] Persist preferences across launches and updates.
+- [x] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
 - [ ] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
 - [ ] Build a drag-and-drop DMG and publish the first GitHub pre-release.
 - [ ] Establish repeatable build, test, release and appcast publishing workflows.
-- [ ] Verify an installed build can discover and install a higher-build-number signed test update, retaining its settings.
+- [x] Verify an installed build can discover and install a higher-build-number signed test update, retaining its settings.
 
 ### 0.0.2 — Discovery and monitoring reliability
 

@@ -91,7 +91,8 @@ mv "$work/SHA256SUMS.txt" "$output/SHA256SUMS.txt"
 
 mount="$work/mount"
 mkdir "$mount"
-hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$archive"
+cp "$archive" "$work/inspection.dmg"
+hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$work/inspection.dmg"
 trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true; rm -rf "$work"' EXIT
 app="$mount/Lookout.app"
 info="$app/Contents/Info.plist"
