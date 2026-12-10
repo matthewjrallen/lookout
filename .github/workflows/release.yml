@@ -100,6 +100,7 @@ jobs:
           path: dist/pages
 
   deploy:
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     needs: prepare
     runs-on: ubuntu-latest
     permissions:
@@ -113,6 +114,7 @@ jobs:
         id: deployment
 
   verify:
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     needs: deploy
     runs-on: macos-15
     env:

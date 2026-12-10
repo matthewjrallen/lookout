@@ -86,6 +86,8 @@ struct PopoverView: View {
         let current = monitor.repositories.filter(\.isSynchronized)
         let unknown = monitor.repositories.filter { !$0.needsAttention && !$0.isSynchronized }
         // Cap the viewport while keeping short lists compact and expandable by scrolling.
+        let sectionCount = [needs, current, unknown].filter { !$0.isEmpty }.count
+        let height = min(CGFloat(360), CGFloat(monitor.repositories.count * 70 + sectionCount * 23 + 12))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 11) {
                 section("Needs attention", repositories: needs)
@@ -94,8 +96,7 @@ struct PopoverView: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 12)
         }
-        .frame(height: min(360, CGFloat(monitor.repositories.count * 70
-             + [needs, current, unknown].filter { !$0.isEmpty }.count * 23 + 12)))
+        .frame(height: height)
     }
 
     @ViewBuilder private func section(_ title: String, repositories: [Repository]) -> some View {
