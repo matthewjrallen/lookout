@@ -62,9 +62,11 @@ public struct RemoteStatus: Equatable, Sendable {
     public var divergence: Divergence?
     public var checkedAt: Date?
     public var issue: CheckIssue?
-    var fetchedCommit: String?
+    var comparisonCommit: String?
+    var trackingCommit: String?
     var retryAfter: Date?
 
+    public var needsRemoteCheck: Bool { upstream?.remote != "." && checkedAt == nil }
     public var isStale: Bool { issue != nil && checkedAt != nil }
 }
 
@@ -83,7 +85,7 @@ public struct Repository: Identifiable, Equatable, Sendable {
         tree?.isClean == false || (remote.divergence?.ahead ?? 0) > 0 || (remote.divergence?.behind ?? 0) > 0
     }
     public var isSynchronized: Bool {
-        tree?.isClean == true && localIssue == nil && remote.issue == nil
+        tree?.isClean == true && localIssue == nil && remote.issue == nil && !remote.needsRemoteCheck
             && remote.divergence == Divergence(ahead: 0, behind: 0)
     }
 }

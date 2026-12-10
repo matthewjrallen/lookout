@@ -56,7 +56,7 @@ A repository can have multiple simultaneous statuses, such as uncommitted change
 
 Lookout defaults to **30 seconds for local checks** and **5 minutes each for remote checks and discovery**. Change the intervals in Settings or use the refresh button to scan and check all repositories immediately. Each overview number counts repositories in that category. A repository with multiple statuses contributes once to the menu bar attention count.
 
-Remote fetching writes a Lookout-specific reference in Git metadata. A failed fetch preserves the last successful comparison for that upstream and displays it as stale. A repository without a successful remote check has unknown status.
+Remote fetching writes a Lookout-specific reference in Git metadata. Local checks also read Git’s upstream tracking reference, so a push from this Mac can clear the outgoing count on the next local check. A failed fetch stays marked stale even when a local check updates the counts.
 
 ## Installation
 
@@ -286,7 +286,7 @@ Each development milestone and subsequent update is to be tagged (for example, `
 3. Build the `.app` bundle and package the distributable DMG.
 4. Apply Apple code signing and notarisation where available, before signing the final update archive.
 5. Generate the Sparkle EdDSA signature over the exact archive that will be distributed.
-6. Commit and push source changes; create a version tag and GitHub pre-release with release notes and download assets.
+6. Submit source changes through a pull request. After review and merge, tag the reviewed commit on main and publish its pre-release with notes and download assets.
 7. Generate the appcast using Sparkle tooling, including version, channel, download URL, archive length and signature.
 8. Publish the updated feed and any referenced release notes or other update assets to GitHub Pages over HTTPS; preserve applicable stable entries.
 9. Validate the published XML, URL accessibility, archive size and signature; verify the signing identity remains consistent.

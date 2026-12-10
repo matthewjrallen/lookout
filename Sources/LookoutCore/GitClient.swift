@@ -59,11 +59,23 @@ public struct GitClient: RepositoryChecking {
                 result.remote = RemoteStatus(upstream: upstream)
             }
             let head = tree.head ?? ""
-            if fetch, force || result.remote.retryAfter.map({ $0 <= Date() }) != false {
+            let tracking = tree.upstream == nil ? nil : await resolveCommit(
+                executable, path, "\(upstream.branch)@{upstream}"
+            )
+            let previousComparison = result.remote.comparisonCommit
+            let trackingChanged = result.remote.trackingCommit != tracking
+            result.remote.trackingCommit = tracking
+
+            // A successful fetch supersedes the tracking snapshot. An unchanged tracking
+            // ref on the next poll must not roll that newer observation back.
+            if let tracking, trackingChanged || previousComparison == nil {
+                result.remote.comparisonCommit = tracking
+            }
+            if upstream.remote != ".", fetch, force || result.remote.retryAfter.map({ $0 <= Date() }) != false {
                 let checked = await fetchRemote(executable, path, head, upstream)
                 switch checked {
                 case .success(let value):
-                    result.remote.fetchedCommit = value.commit
+                    result.remote.comparisonCommit = value.commit
                     result.remote.divergence = value.divergence
                     result.remote.checkedAt = Date()
                     result.remote.issue = nil
@@ -72,16 +84,16 @@ public struct GitClient: RepositoryChecking {
                 case .failure(let issue):
                     result.remote.issue = issue
                     result.remote.retryAfter = issue == .authentication ? Date().addingTimeInterval(1800) : nil
-                    return result
                 }
             }
 
-            if let commit = result.remote.fetchedCommit, repository.tree?.head != tree.head {
-                if let divergence = await compare(executable, path, head, commit) {
-                    result.remote.divergence = divergence
-                } else {
-                    result.remote.issue = .upstreamUnavailable
+            if upstream.remote == "." { result.remote.comparisonCommit = tracking }
+            if let commit = result.remote.comparisonCommit {
+                if previousComparison != commit || repository.tree?.head != tree.head || result.remote.divergence == nil {
+                    result.remote.divergence = await compare(executable, path, head, commit)
                 }
+            } else {
+                result.remote.divergence = nil
             }
         }
         return result
@@ -134,29 +146,30 @@ public struct GitClient: RepositoryChecking {
     ) async -> Result<(commit: String, divergence: Divergence), CheckIssue> {
         let valid = await run(executable, path, ["check-ref-format", upstream.source])
         guard valid.code == 0 else { return .failure(.upstreamUnavailable) }
-        var reference = upstream.source
-        if upstream.remote != "." {
-            let identity = [upstream.branch, upstream.remote, upstream.source, upstream.urlFingerprint ?? ""]
-            let suffix = SHA256.hash(data: Data(identity.joined(separator: "\0").utf8))
-                .map { String(format: "%02x", $0) }.joined()
-            reference = "refs/lookout/\(suffix)"
-            let fetched = await run(executable, path, [
-                "-c", "credential.interactive=false", "-c", "protocol.file.allow=always",
-                "-c", "fetch.prune=false",
-                "-c", "fetch.pruneTags=false", "-c", "fetch.writeCommitGraph=false",
-                "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules",
-                "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=",
-                "--", upstream.remote, "+\(upstream.source):\(reference)"
-            ], network: true)
-            guard fetched.code == 0 else { return .failure(classify(fetched)) }
-        }
-        let resolved = await run(executable, path, ["rev-parse", "--verify", "\(reference)^{commit}"])
-        guard resolved.code == 0 else { return .failure(.upstreamUnavailable) }
-        let commit = String(decoding: resolved.output, as: UTF8.self).trimmingCharacters(in: .newlines)
-        guard let divergence = await compare(executable, path, head, commit) else {
+        let identity = [upstream.branch, upstream.remote, upstream.source, upstream.urlFingerprint ?? ""]
+        let suffix = SHA256.hash(data: Data(identity.joined(separator: "\0").utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let reference = "refs/lookout/\(suffix)"
+        let fetched = await run(executable, path, [
+            "-c", "credential.interactive=false", "-c", "protocol.file.allow=always",
+            "-c", "fetch.prune=false",
+            "-c", "fetch.pruneTags=false", "-c", "fetch.writeCommitGraph=false",
+            "fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules",
+            "--no-auto-maintenance", "--no-write-fetch-head", "--refmap=",
+            "--", upstream.remote, "+\(upstream.source):\(reference)"
+        ], network: true)
+        guard fetched.code == 0 else { return .failure(classify(fetched)) }
+        guard let commit = await resolveCommit(executable, path, reference),
+              let divergence = await compare(executable, path, head, commit) else {
             return .failure(.upstreamUnavailable)
         }
         return .success((commit, divergence))
+    }
+
+    private func resolveCommit(_ executable: String, _ path: String, _ reference: String) async -> String? {
+        let result = await run(executable, path, ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(reference)^{commit}"])
+        guard result.code == 0 else { return nil }
+        return String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
 
     private func compare(_ executable: String, _ path: String, _ head: String, _ commit: String) async -> Divergence? {

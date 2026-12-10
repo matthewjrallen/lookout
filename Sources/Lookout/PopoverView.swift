@@ -19,7 +19,7 @@ struct PopoverView: View {
                 if !monitor.gitAvailable {
                     banner("Git is unavailable", "Install Git to check your repositories.", icon: "exclamationmark.circle")
                 } else if !monitor.repositories.isEmpty && monitor.repositories.allSatisfy({ !$0.isSynchronized &&
-                    ($0.remote.divergence == nil || $0.remote.isStale) }) {
+                    ($0.remote.divergence == nil || $0.remote.needsRemoteCheck || $0.remote.isStale) }) {
                     banner("Remote status is unavailable", "See each repository for its upstream or check status.",
                            icon: "cloud.slash")
                 }
@@ -236,7 +236,7 @@ private struct RepositoryRow: View {
             if let issue = repository.remote.issue {
                 let detail = repository.remote.isStale ? "\(issue.label) · stale" : issue.label
                 mark(detail, "cloud.slash", .secondary)
-            } else if repository.remote.divergence == nil && repository.localIssue == nil {
+            } else if (repository.remote.divergence == nil || repository.remote.needsRemoteCheck) && repository.localIssue == nil {
                 mark("Remote status unknown", "cloud", .secondary)
             }
         }

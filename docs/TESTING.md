@@ -2,6 +2,8 @@
 
 Run `scripts/test.sh` on macOS. The tests create temporary working repositories and bare remotes. They cover discovery and overlap, new and unavailable repositories, staged and unstaged file counts, unusual filenames and rename records, missing upstreams, noninteractive authentication failure, incoming and outgoing commits, divergence, stale fetch results, timeout cleanup, refresh coalescing, concurrency, attention counts and preference persistence.
 
+The hotfix regression test runs the real monitor with a short local interval and temporary working and bare repositories. With no popover or manually triggered refresh, it checks that an external push clears outgoing commits and the attention count without fetching. It also covers dirty working trees, packed tracking refs, branch switching, external fetch and pull, and failed network checks.
+
 ## Packaged application
 
 - Verify the DMG with `hdiutil verify` and the app with `codesign --verify --deep --strict`. Mount the DMG and check that it contains Lookout and the Applications shortcut. Confirm the app executable contains arm64 and x86_64 slices.

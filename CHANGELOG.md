@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.1.1
+
+- Detect externally pushed commits on the next scheduled local check and update outgoing and menu bar attention counts automatically, without a manual refresh or another fetch.
+
 ## 0.0.1
 
 - Native menu bar popover, Settings and About window for macOS 14 and later.

@@ -119,6 +119,40 @@ struct GitTests {
         #expect(noRemote.remote.divergence == nil)
     }
 
+    @Test func externalFetchAndPullRefreshCountsWithoutClearingNetworkFailure() async throws {
+        let fixture = try Fixture()
+        let repo = try fixture.repository("local")
+        let bare = fixture.root.appendingPathComponent("remote.git")
+        try fixture.run(fixture.root, "init", "--bare", "--initial-branch=trunk", bare.path)
+        try fixture.run(repo, "remote", "add", "custom", bare.path)
+        try fixture.run(repo, "push", "-u", "custom", "trunk")
+        let peer = fixture.root.appendingPathComponent("peer")
+        try fixture.run(fixture.root, "clone", bare.path, peer.path)
+
+        let client = GitClient(executable: fixture.git)
+        let localOnly = try await checked(client, repo)
+        #expect(localOnly.remote.divergence == Divergence(ahead: 0, behind: 0))
+        #expect(localOnly.remote.needsRemoteCheck)
+        #expect(!localOnly.isSynchronized)
+        var result = try await checked(client, repo, fetch: true)
+        let lastFetch = try #require(result.remote.checkedAt)
+        try fixture.commit("peer change", in: peer)
+        try fixture.run(peer, "push")
+        try fixture.run(repo, "fetch", "custom")
+        result = await client.check(result, fetch: false, force: false)
+        #expect(result.remote.divergence == Divergence(ahead: 0, behind: 1))
+        try fixture.run(repo, "pull", "--ff-only")
+        let offline = fixture.root.appendingPathComponent("offline.git")
+        try FileManager.default.moveItem(at: bare, to: offline)
+        result = await client.check(result, fetch: true, force: false)
+        #expect(result.remote.divergence == Divergence(ahead: 0, behind: 0))
+        #expect(result.remote.isStale)
+        result = await client.check(result, fetch: false, force: false)
+        #expect(result.remote.checkedAt == lastFetch)
+        #expect(result.remote.issue == .remoteUnavailable)
+        #expect(!result.isSynchronized)
+    }
+
     @Test func testLocalUpstreamReportsOutgoingCommits() async throws {
         let fixture = try Fixture()
         let repo = try fixture.repository("local tracking")
