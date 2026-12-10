@@ -90,6 +90,10 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
     public var localCheckedAt: Date?
     public var localIssue: CheckIssue?
     public var remote = RemoteStatus()
+    var developmentRemotes: [RemoteLink]?
+    var localStatusFingerprint: String?
+    public internal(set) var lastActivity: Date?
+    public internal(set) var lastCommit: Date?
 
     public init(path: String) { self.path = path }
 

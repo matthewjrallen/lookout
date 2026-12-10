@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0
+
+- Open repositories in the preferred editor, Finder or a terminal at the working-tree root. Manage applications with icons, native discovery and an application picker in Developer Tools.
+- Open recognised remote repository pages and copy repository paths or sanitised remote and web links. Refresh an individual repository from its actions menu.
+- Search cached repository metadata, combine search and status filters, and sort by name, priority, activity or local commit time.
+- Pin favourites, group repositories by status or monitored folder, and collapse or hide synchronised repositories.
+- Record a global Toggle Lookout shortcut with KeyboardShortcuts, including Hyperkey combinations, and navigate the popover with the keyboard.
+
 ## 0.0.2
 
 - Add configurable directory exclusions and persistent per-repository pause, exclusion and restoration.

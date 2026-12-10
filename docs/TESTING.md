@@ -51,3 +51,34 @@ The native tests do not simulate a MacBook lid close, a physical volume disconne
 The local, ad-hoc signed DMG verified and mounted with the Applications shortcut and HTML release notes. The mounted app passed strict nested-signature verification, contained arm64 and x86_64 executables, and carried version 0.0.2, build 3 and the existing Sparkle trust settings. The archive matched its SHA-256 file.
 
 A disposable loopback Sparkle feed signed with the existing EdDSA identity offered build 3. Stable mode hid the pre-release. Enabling pre-releases showed the signed notes and allowed the installer to replace build 2 and relaunch build 3. The app copies opened Settings at launch for this test. The monitored folder, remote interval, menu bar count preference and update settings survived. In the relaunched app, adding and removing a custom directory-name rule changed the fixture count from three to two and back to three. The live feed for the existing builds also passed archive, note and signature verification over the configured HTTPS redirect.
+
+## Developer workflow in 0.1.0
+
+The workflow tests use temporary repositories, isolated defaults suites and synthetic application bundles. They cover remote URL sanitisation and fallback, search and overlapping filters, the most specific monitored folder, favourite identity after a move, group persistence, visibility overrides and per-terminal launch arguments for paths with spaces, Unicode and reserved characters.
+
+For an interactive launch check, use a disposable Lookout build and Git repository with a directory such as `München project + tools`.
+
+- In Developer Tools, check the installed app names and icons. Select an alternate editor and terminal, relaunch Lookout, and confirm the choices persisted. Rename or remove a disposable custom app to check how the selection recovers. Check an unsupported app in **Other…** and restore the defaults.
+- Open the repository in Finder, the selected editor and each available terminal. Run `pwd` or inspect the terminal process’s working directory. Repeat with the terminal already running. For a separate worktree, check the working-tree root instead of the shared Git directory.
+- Record a Hyperkey shortcut, switch to another app and press it twice. Check that the existing popover opens and focuses the search field, then closes. Use the arrow keys across filters and collapsed groups. Confirm Return, Command–Return and Option–Return match the row actions, and Esc clears search and then closes the popover.
+- Verify copied values in a disposable pasteboard or text window. Check an upstream remote, an origin fallback and an ambiguous remote menu. Inspect the About window and verify KeyboardShortcuts resources and the MIT licence in the bundle.
+- For a disposable signed Sparkle upgrade, select non-default developer tools in the lower build and confirm those choices survive installation and relaunch in the higher build.
+
+### Developer list and monitoring performance
+
+Run `LOOKOUT_BENCHMARK=1 scripts/test.sh --filter benchmarkDeveloperList` to measure list operations. The table reports median milliseconds across 30 in-memory projections per operation on Apple Silicon macOS 27.0.1. Search and filters include the resulting grouping and sort. The harness excludes window presentation and drawing.
+
+| Repositories | Full list | Search | Filter | Activity sort |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.074 | 0.093 | 0.045 | 0.058 |
+| 50 | 0.355 | 0.467 | 0.256 | 0.492 |
+| 100 | 0.671 | 0.810 | 0.460 | 0.457 |
+| 500 | 3.328 | 4.052 | 2.459 | 2.557 |
+
+The monitoring benchmark passed separately with peak fetch concurrency of two. The 100-repository local pass took 2.091 s and used 400 Git processes, compared with 2.059 s and 400 processes in the recorded 0.0.2 run. The 0.1.0 full refresh took 9.347 s versus 8.226 s. The first refresh includes one HEAD timestamp lookup per repository. At 10 / 50 / 100 repositories the monitoring harness sampled 18.5 / 16.9 / 48.4 MiB RSS and 0.00% / 0.01% / 0.01% idle CPU. These figures describe the test process and local bare remotes. Packaged-app drawing time and memory may differ.
+
+### Native Settings and upgrade
+
+The native Developer Tools pickers displayed the installed VS Code, Apple Terminal, Ghostty and Rex icons and exposed their selected values to accessibility. The application chooser rejected an unsupported app with an explanation and kept the previous choice. Restore Defaults returned to Apple Terminal. Native folder-open events started Terminal, Ghostty and Rex shells in temporary repository paths containing spaces, a plus sign and Unicode.
+
+A signed loopback Sparkle feed offered a disposable build 5. The stable channel excluded it. Enabling pre-releases showed the signed notes, and Sparkle installed the update and relaunched. The selected Rex terminal and recorded Control–Option–Shift–Command–L shortcut survived the upgrade. The review DMG’s checksum, mounted app signature, release notes and Applications shortcut verified. Both executable slices target macOS 14.0. The review package uses ad-hoc Apple signing.

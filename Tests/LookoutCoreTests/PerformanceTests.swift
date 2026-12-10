@@ -153,3 +153,40 @@ struct PerformanceTests {
         }
     }
 }
+
+extension PerformanceTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_BENCHMARK"] == "1"))
+    func benchmarkDeveloperList() {
+        for count in [10, 50, 100, 500] {
+            let repositories = (0..<count).map { index in
+                var repository = Repository(path: "/projects/workspace/Project-\(index)")
+                repository.tree = WorkingTree()
+                repository.tree?.branch = index.isMultiple(of: 3) ? "feature/directory" : "main"
+                repository.tree?.changed = index.isMultiple(of: 4) ? 1 : 0
+                repository.remote.divergence = Divergence(ahead: index % 4, behind: index % 3)
+                repository.remote.checkedAt = Date()
+                repository.lastActivity = Date(timeIntervalSince1970: Double(index))
+                return repository
+            }
+            let folder = MonitoredFolder(path: "/projects/workspace", repositories: Set(repositories.map(\.path)))
+
+            func measure(query: String = "", filter: RepositoryFilter = .all, sort: RepositorySort = .priority) -> Double {
+                var samples: [Double] = []
+                var observed = 0
+                for _ in 0..<30 {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    let list = RepositoryList(repositories: repositories, folders: [folder], favourites: [],
+                                              query: query, filter: filter, sort: sort, grouping: .folder,
+                                              visibility: .show, separateFavourites: true)
+                    observed += list.matchingCount
+                    samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+                }
+                #expect(observed > 0)
+                return samples.sorted()[samples.count / 2]
+            }
+            print("Developer list (\(count)) median ms, all/search/filter/sort: " +
+                  [measure(), measure(query: "directory"), measure(filter: .diverged), measure(sort: .activity)]
+                    .map { String(format: "%.3f", $0) }.joined(separator: " / "))
+        }
+    }
+}

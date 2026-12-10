@@ -41,10 +41,36 @@ public final class Preferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(paused), forKey: "pausedRepositories") }
     }
 
+    public private(set) var favourites: [RepositoryPreference] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(favourites), forKey: "favouriteRepositories") }
+    }
+    public var repositorySort: RepositorySort { didSet { defaults.set(repositorySort.rawValue, forKey: "repositorySort") } }
+    public var repositoryGrouping: RepositoryGrouping {
+        didSet { defaults.set(repositoryGrouping.rawValue, forKey: "repositoryGrouping") }
+    }
+    public var currentVisibility: CurrentRepositoryVisibility {
+        didSet { defaults.set(currentVisibility.rawValue, forKey: "currentRepositoryVisibility") }
+    }
+    public var separateFavourites: Bool { didSet { defaults.set(separateFavourites, forKey: "separateFavourites") } }
+    public var focusSearch: Bool { didSet { defaults.set(focusSearch, forKey: "focusSearch") } }
+    private var groupExpansion: [String: Bool] {
+        didSet { defaults.set(groupExpansion, forKey: "repositoryGroupExpansion") }
+    }
+
+    public func setFavourite(_ repository: Repository, _ value: Bool) {
+        favourites.removeAll { $0.matches(path: repository.path, identity: repository.identity) }
+        if value { favourites.append(RepositoryPreference(path: repository.path, identity: repository.identity)) }
+    }
+
+    public func isGroupExpanded(_ id: String) -> Bool { groupExpansion[id] ?? (id != "collapsed-current") }
+
+    public func setGroupExpanded(_ id: String, _ expanded: Bool) { groupExpansion[id] = expanded }
+
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
         defaults.register(defaults: [
             "showCount": true, "includesPreReleases": previewDefault,
+            "separateFavourites": true, "focusSearch": true,
             "filesystemMonitoring": true, "localInterval": 30, "remoteInterval": 300, "discoveryInterval": 300
         ])
         filesystemMonitoring = defaults.bool(forKey: "filesystemMonitoring")
@@ -58,6 +84,13 @@ public final class Preferences {
             return (try? PropertyListDecoder().decode([RepositoryPreference].self, from: data)) ?? []
         }
         excluded = records("excludedRepositories")
+        favourites = records("favouriteRepositories")
+        repositorySort = RepositorySort(rawValue: defaults.string(forKey: "repositorySort") ?? "") ?? .priority
+        repositoryGrouping = RepositoryGrouping(rawValue: defaults.string(forKey: "repositoryGrouping") ?? "") ?? .status
+        currentVisibility = CurrentRepositoryVisibility(rawValue: defaults.string(forKey: "currentRepositoryVisibility") ?? "") ?? .show
+        separateFavourites = defaults.bool(forKey: "separateFavourites")
+        focusSearch = defaults.bool(forKey: "focusSearch")
+        groupExpansion = defaults.dictionary(forKey: "repositoryGroupExpansion") as? [String: Bool] ?? [:]
         if let data = defaults.data(forKey: "pausedRepositories") {
             paused = (try? PropertyListDecoder().decode([PausedRepository].self, from: data)) ?? []
         } else {
@@ -87,6 +120,7 @@ public final class Preferences {
 
     public func restoreGeneralDefaults() {
         showCount = true
+        focusSearch = true
         intervals = .defaults
     }
 
@@ -121,6 +155,8 @@ public final class Preferences {
             item.preference = updated([item.preference])[0]
             return item
         }
+        let movedFavourites = updated(favourites)
+        if favourites != movedFavourites { favourites = movedFavourites }
         if excluded != movedExclusions { excluded = movedExclusions }
         if paused != movedPauses { paused = movedPauses }
     }

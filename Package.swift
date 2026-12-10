@@ -5,6 +5,9 @@ let package = Package(
     name: "Lookout",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "Lookout", targets: ["Lookout"])],
+    dependencies: [
+        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts.git", exact: "1.15.0")
+    ],
     targets: [
         .binaryTarget(
             name: "Sparkle",
@@ -14,7 +17,7 @@ let package = Package(
         .target(name: "LookoutCore"),
         .executableTarget(
             name: "Lookout",
-            dependencies: ["LookoutCore", "Sparkle"],
+            dependencies: ["LookoutCore", "Sparkle", "KeyboardShortcuts"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "LookoutCoreTests", dependencies: ["LookoutCore"])

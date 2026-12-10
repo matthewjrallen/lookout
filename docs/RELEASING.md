@@ -1,6 +1,6 @@
 # Releasing Lookout
 
-Use macOS with Swift 6 or newer, Apple Command Line Tools or Xcode, Git, Python 3, and an authenticated GitHub CLI for `matthewjrallen/lookout`. The scripts use Apple’s `lipo`, `codesign`, `hdiutil` and `iconutil`. Developer ID notarisation also requires `notarytool` and `stapler`.
+Use macOS with Swift 6 or newer, Git, Python 3, and an authenticated GitHub CLI for `matthewjrallen/lookout`. Packaging uses Swift Build from Apple Command Line Tools when available, or full Xcode with earlier Swift toolchains, to locate KeyboardShortcuts resources inside the signed bundle. The scripts use Apple’s `lipo`, `codesign`, `hdiutil` and `iconutil`. Developer ID notarisation also requires `notarytool` and `stapler`.
 
 ## Build and test
 

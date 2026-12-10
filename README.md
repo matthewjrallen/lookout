@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.0.1.1 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1.1). Version 0.0.2 is being prepared for review.
+> **Development status.** Version 0.0.2 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.2). Version 0.1.0 is in development.
 
 ## Why Lookout?
 
@@ -54,7 +54,7 @@ A repository can have multiple simultaneous statuses, such as uncommitted change
 4. Periodic remote fetches update private references for ahead and behind comparisons against the configured upstream.
 5. The menu bar indicator and repository list highlight projects that need attention. Expand the menu bar popover to see status and hover over a repository for the upstream, path and check times.
 
-Lookout defaults to **30 seconds for local checks** and **5 minutes each for remote checks and discovery**. Change the intervals in Settings or use the refresh button to scan and check all repositories immediately. Each overview number counts repositories in that category. A repository with multiple statuses contributes once to the menu bar attention count.
+Lookout defaults to **30 seconds for local checks** and **5 minutes each for remote checks and discovery**. Change the intervals in Settings or use the refresh button to scan and check all repositories immediately. Each filter count includes every matching repository. A repository with multiple statuses contributes once to the menu bar attention count.
 
 Filesystem events normally trigger a local check within one to two seconds. This includes changes made by Git clients and commands, such as a push that updates the local tracking reference. Lookout runs local checks while the popover is closed. Hover over a repository to see the source of its comparison and the last successful local and remote check times.
 
@@ -62,10 +62,39 @@ In **Settings → Exclusions**, toggle default directory names or add custom nam
 
 Control an individual repository from its context menu. **Pause Monitoring** keeps its last status visible and takes it out of the attention count. **Exclude Repository** hides the repository and leaves any nested repositories eligible for monitoring. Restore excluded repositories in Settings. Both controls persist across launches. **Settings → General → Launch at Login** uses macOS Login Items and may require approval in System Settings.
 
+## Developer workflow in 0.1.0
+
+Click a repository’s editor icon or use its actions menu to open its working-tree root in your editor, Finder or a terminal. The menu also has options to open a remote in your browser, copy paths and remote links, refresh one repository, pin it, pause monitoring or exclude it. Lookout uses the current upstream remote when available, then `origin`, then a sole remote. If several remotes are available, the menu lets you choose.
+
+Lookout recognises browser links for GitHub, GitLab and Bitbucket, including GitHub Enterprise and self-hosted GitLab on hostnames with an explicit `github` or `gitlab` label. It strips remote user credentials, query strings and fragments before storing or copying links. Custom SSH aliases and non-standard SSH ports are available as sanitised copy links where supported. Local remotes have no browser action. Repository actions do not write Git history or working files.
+
+### Preferred applications
+
+Open **Settings → Developer Tools** to choose an editor and terminal. Lookout detects installed apps using macOS, shows their icons and remembers your choices across launches and updates. Visual Studio Code is preferred when installed, and Apple Terminal is the default terminal. **Restore Defaults** resets both choices. These choices affect applications opened through Lookout.
+
+| Type | Detected applications |
+| --- | --- |
+| Editors | Visual Studio Code, Visual Studio Code Insiders, Cursor, Zed, Sublime Text, Nova and Windsurf |
+| Terminals | Apple Terminal, iTerm2, Ghostty, Warp, Rex, Alacritty, Kitty and WezTerm |
+
+Use **Other…** to find a compatible application in the macOS picker, including copies installed outside Applications. Custom editors must advertise folder support. Tabby can also be selected through **Other…**. Lookout explains when it has no verified way to start a custom terminal in a specific folder. An unavailable selection stays saved so it can recover if the app returns. Choose another app or restore defaults to resume launching immediately.
+
+Apple Terminal, iTerm2, Ghostty and Rex use their macOS folder-opening handlers. Warp uses its working-directory link. Alacritty, Kitty, WezTerm and Tabby use their documented directory arguments and may open a separate application instance. Terminal profiles and shell startup files can still override the starting directory. For a folder named with an iTerm2 document extension, choose another terminal.
+
+### Find, filter and organise repositories
+
+Search by name, path, branch, remote or monitored folder. Filter by status or favourites, and choose a sort and grouping from the popover. **Settings → Repository List** also lets you hide or collapse up-to-date repositories and choose whether favourites have a dedicated section. Explicit **Up to Date** and **Favourites** filters reveal those repositories. Search and display controls leave background monitoring and the global attention count active.
+
+Recent Activity uses observed changes in the working-tree status or branch, with the latest local commit time as a fallback. Recent Local Commit uses the current HEAD commit date. Lookout uses cached monitoring data for the list and keeps worktrees as separate entries.
+
+### Keyboard shortcuts
+
+Record **Toggle Lookout** in **Settings → Keyboard Shortcuts** to open or close Lookout from another app. It starts unassigned and supports Hyperkey combinations such as ⌃⌥⇧⌘L. Clear it from the same settings. In the popover, use ↑ and ↓ to select a repository, Return to open the editor, ⌘Return to open Finder, and ⌥Return to open the terminal. ⌘L focuses search. Esc clears search, then closes the popover when pressed again. Control automatic search focus in **Settings → General**.
+
 ## Installation
 
-1. Open [Lookout 0.0.1.1 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1.1).
-2. Download `Lookout-0.0.1.1.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+1. Open [Lookout 0.0.2 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.2).
+2. Download `Lookout-0.0.2.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
 4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
@@ -148,10 +177,10 @@ Make Lookout a useful everyday entry point for development projects.
 
 - [ ] Open repositories in VS Code, Finder and a preferred terminal application.
 - [ ] Open remote repository pages in the default browser.
-- [ ] Recognise common GitHub, GitLab and Bitbucket remote URL formats.
-- [ ] Search, filter and sort repositories by name, status and activity.
-- [ ] Pin favourite repositories and group by monitored root.
-- [ ] Collapse or hide repositories that are up to date.
+- [x] Recognise common GitHub, GitLab and Bitbucket remote URL formats.
+- [x] Search, filter and sort repositories by name, status and activity.
+- [x] Pin favourite repositories and group by monitored root.
+- [x] Collapse or hide repositories that are up to date.
 - [ ] Global keyboard shortcut to open Lookout.
 - [ ] Copy repository paths and remote URLs.
 
@@ -315,7 +344,7 @@ See the official [Sparkle documentation](https://sparkle-project.org/documentati
 | Monitoring | Background checks, bounded concurrency and file-system events |
 | Storage | Local settings and lightweight status cache |
 | Authentication | Existing Git credentials and SSH configuration |
-| Dependencies | Minimal; Sparkle for application updates |
+| Dependencies | Sparkle for application updates and KeyboardShortcuts for global shortcuts |
 | Distribution | DMG, GitHub Releases and GitHub Pages |
 | Privacy | No Lookout account, telemetry or external analytics |
 | Pricing | Free to use; no subscription planned |
@@ -361,3 +390,5 @@ Lookout uses [Git](https://git-scm.com/) for repository operations and [Sparkle]
 ---
 
 Built for macOS developers who want to spend less time checking repositories and more time working on them.
+
+[KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) by Sindre Sorhus powers the global shortcut under the MIT licence. The distributed application includes the licence in its Resources folder.

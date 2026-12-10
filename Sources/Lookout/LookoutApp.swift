@@ -1,4 +1,5 @@
 import AppKit
+import KeyboardShortcuts
 import LookoutCore
 import SwiftUI
 
@@ -22,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var monitor = Monitor(preferences: preferences)
     private lazy var updates = Updates(preferences: preferences)
     private let login = LoginRegistration()
+    private let applications = DeveloperApplications()
+    private let keyboard = PopoverKeyboard()
+    private var keyboardMonitor: Any?
+    private var previousApplication: NSRunningApplication?
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
@@ -37,13 +42,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: PopoverView(
-            monitor: monitor, updates: updates, addFolder: { [weak self] in self?.selectFolders() },
+            monitor: monitor, updates: updates, preferences: preferences, applications: applications,
+            keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
             settings: { [weak self] in self?.openSettings() },
             about: { [weak self] in self?.openAbout() }
         ))
         updates.bringForward = { [weak self] in
             self?.popover.close()
             NSApp.activate()
+        }
+        KeyboardShortcuts.onKeyUp(for: .toggleLookout) { [weak self] in self?.togglePopover() }
+        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown,
+                  let window = self.popover.contentViewController?.view.window, window.isKeyWindow,
+                  (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
+                  let key = PopoverKey(event: event) else { return event }
+            if !event.isARepeat || key == .previous || key == .next { self.keyboard.keys.send(key) }
+            return nil
         }
         observeStatus()
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -120,18 +135,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func togglePopover() {
         if popover.isShown {
-            popover.performClose(nil)
+            dismissPopover()
         } else if let button = statusItem?.button {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            previousApplication = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
+            applications.refresh()
+            NSApp.activate()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.popover.isShown else { return }
+                self.popover.contentViewController?.view.window?.makeKey()
+                self.keyboard.opened.send(())
+            }
         }
+    }
+
+    private func dismissPopover() {
+        popover.performClose(nil)
+        if NSApp.isActive { previousApplication?.activate() }
+        previousApplication = nil
     }
 
     @objc private func didWake() { monitor.didWake() }
     @objc private func willSleep() { monitor.willSleep() }
     @objc private func volumesChanged() { monitor.volumesChanged() }
 
-    func applicationDidBecomeActive(_ notification: Notification) { login.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        login.refresh()
+        if settingsWindow?.isVisible == true { applications.refresh() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
+    }
 
     private func selectFolders() {
         popover.close()
@@ -157,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         login.refresh()
         if settingsWindow == nil {
             settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
-                preferences: preferences, monitor: monitor, updates: updates, login: login,
+                preferences: preferences, monitor: monitor, updates: updates, login: login, applications: applications,
                 addFolder: { [weak self] in self?.selectFolders() }
             ))
         }
