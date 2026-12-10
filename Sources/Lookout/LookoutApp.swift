@@ -1,0 +1,182 @@
+import AppKit
+import LookoutCore
+import SwiftUI
+
+@main
+@MainActor
+enum LookoutApp {
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.setActivationPolicy(.accessory)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let preferences = Preferences(
+        previewDefault: Bundle.main.object(forInfoDictionaryKey: "LookoutDefaultPreRelease") as? Bool ?? true
+    )
+    private lazy var monitor = Monitor(preferences: preferences)
+    private lazy var updates = Updates(preferences: preferences)
+    private let popover = NSPopover()
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private var aboutWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installApplicationMenu()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        item.button?.imagePosition = .imageLeading
+        item.button?.action = #selector(togglePopover)
+        item.button?.target = self
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(rootView: PopoverView(
+            monitor: monitor, updates: updates, addFolder: { [weak self] in self?.selectFolders() },
+            settings: { [weak self] in self?.openSettings() },
+            about: { [weak self] in self?.openAbout() }
+        ))
+        updates.bringForward = { [weak self] in
+            self?.popover.close()
+            NSApp.activate()
+        }
+        observeStatus()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
+        )
+        monitor.start()
+        updates.start()
+    }
+
+    private func installApplicationMenu() {
+        let bar = NSMenu()
+        let app = NSMenuItem()
+        bar.addItem(app)
+        let menu = NSMenu(title: "Lookout")
+        menu.addItem(withTitle: "About Lookout", action: #selector(openAbout), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Lookout", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu = menu
+        let windowItem = NSMenuItem()
+        bar.addItem(windowItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        NSApp.mainMenu = bar
+        NSApp.windowsMenu = windowMenu
+    }
+
+    private func observeStatus() {
+        withObservationTracking {
+            renderStatus()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeStatus() }
+        }
+    }
+
+    private func renderStatus() {
+        guard let button = statusItem?.button else { return }
+        let count = monitor.summary.attention
+        let refreshing = monitor.isRefreshing
+        let hasUnknown = !monitor.gitAvailable || monitor.folders.contains {
+            $0.availability == .unavailable || $0.availability == .partial
+        } || monitor.repositories.contains {
+            $0.localIssue != nil || $0.remote.issue != nil || $0.remote.divergence == nil
+        }
+        let state = refreshing ? "checking" : count > 0 ? "attention" : hasUnknown ? "unknown" : "idle"
+        button.image = Self.menuIcon(state)
+        button.title = preferences.showCount && count > 0 ? String(count) : ""
+        let description: String
+        switch state {
+        case "checking": description = "Refreshing repositories"
+        case "attention": description = "\(count) \(count == 1 ? "repository needs" : "repositories need") attention"
+        case "unknown": description = "Some statuses are unavailable"
+        default: description = monitor.folders.isEmpty ? "Add a folder to start monitoring" : "Monitoring repositories"
+        }
+        button.toolTip = "Lookout · " + description
+        button.setAccessibilityLabel("Lookout. " + description)
+    }
+
+    static func menuIcon(_ state: String = "idle") -> NSImage? {
+        guard let url = Bundle.main.url(forResource: "Menu-\(state)", withExtension: "pdf"),
+              let image = NSImage(contentsOf: url) else {
+            return NSImage(systemSymbolName: "binoculars.fill", accessibilityDescription: "Lookout")
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    @objc private func togglePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else if let button = statusItem?.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    @objc private func didWake() { monitor.didWake() }
+
+    private func selectFolders() {
+        popover.close()
+        let picker = NSOpenPanel()
+        picker.prompt = "Add Folders"
+        picker.message = "Lookout will scan these folders and their subfolders for Git repositories."
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = false
+        picker.allowsMultipleSelection = true
+        let add: (NSApplication.ModalResponse) -> Void = { [weak self, weak picker] response in
+            guard response == .OK, let self, let picker else { return }
+            if self.preferences.add(picker.urls) { self.monitor.foldersChanged() }
+        }
+        NSApp.activate()
+        if let settingsWindow, settingsWindow.isVisible {
+            picker.beginSheetModal(for: settingsWindow, completionHandler: add)
+        } else {
+            picker.begin(completionHandler: add)
+        }
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
+                preferences: preferences, monitor: monitor, updates: updates,
+                addFolder: { [weak self] in self?.selectFolders() }
+            ))
+        }
+        present(settingsWindow)
+    }
+
+    @objc private func openAbout() {
+        if aboutWindow == nil { aboutWindow = makeWindow("About Lookout", view: AboutView()) }
+        present(aboutWindow)
+    }
+
+    private func makeWindow<Content: View>(_ title: String, view: Content) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.styleMask = [.titled, .closable]
+        window.title = title
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    private func present(_ window: NSWindow?) {
+        popover.close()
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+enum AppInfo {
+    static let repository = URL(string: "https://github.com/matthewjrallen/lookout")!
+    static let releases = repository.appendingPathComponent("releases")
+    static let issues = repository.appendingPathComponent("issues/new")
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—" }
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—" }
+}

@@ -2,15 +2,15 @@
 
 **Keep watch over your Git repositories.**
 
-Lookout is a planned native macOS menu bar application that monitors local Git repositories and tells you when your work needs attention. Point it at one or more directories, such as `~/Sites` or `~/Developer`, and it will discover repositories recursively, check their working trees and compare their current branches with their remote upstream branches.
+Lookout is a native macOS menu bar application that monitors local Git repositories and tells you when your work needs attention. Point it at one or more directories, such as `~/Sites` or `~/Developer`, and it will discover repositories recursively, check their working trees and compare their current branches with their remote upstream branches.
 
-Whether you have forgotten to commit a change, left commits unpushed or need to pull updates made on another Mac, Lookout aims to make it visible at a glance.
+Whether you have forgotten to commit a change, left commits unpushed or need to pull updates made on another Mac, Lookout makes it visible at a glance.
 
 [![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)](https://github.com/matthewjrallen/lookout) [![Swift](https://img.shields.io/badge/language-Swift-orange)](https://www.swift.org/) [![Status](https://img.shields.io/badge/status-in%20development-blue)](https://github.com/matthewjrallen/lookout) [![Releases](https://img.shields.io/github/v/release/matthewjrallen/lookout?include_prereleases&label=release)](https://github.com/matthewjrallen/lookout/releases)
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status:** Lookout is in the planning stage. The first target release is `0.0.1`. The features and distribution arrangements described below are planned, not yet implemented. Roadmap versions may change as development progresses.
+> **Development status.** Version 0.0.1 is the first pre-release milestone. See the [releases page](https://github.com/matthewjrallen/lookout/releases) and the roadmap below.
 
 ## Why Lookout?
 
@@ -52,35 +52,38 @@ A repository can have multiple simultaneous statuses, such as uncommitted change
 2. Lookout discovers Git repositories within the directory and its subdirectories.
 3. Local checks inspect each repository's working tree and current branch.
 4. Periodic remote fetches refresh remote-tracking references, enabling ahead/behind comparisons against the configured upstream.
-5. The menu bar indicator and repository list update to highlight projects that need attention.
-6. Open a repository in your preferred development tool to continue working.
+5. The menu bar indicator and repository list highlight projects that need attention. Expand the menu bar popover to see status and hover over a repository for the upstream, path and check times.
 
-The initial default intervals are proposed as **30 seconds for local checks** and **5 minutes for remote checks**. Separate configurable intervals and event-driven monitoring are planned as the monitoring engine matures.
+Lookout defaults to **30 seconds for local checks** and **5 minutes each for remote checks and discovery**. Change the intervals in Settings or use the refresh button to scan and check all repositories immediately. Each overview number counts repositories in that category. A repository with multiple statuses contributes once to the menu bar attention count.
 
-Remote fetching is not the same as pulling: it updates local Git metadata but does not merge or rebase the working branch. A failed fetch must never be interpreted as proof that a repository is up to date. Lookout will retain the last successful remote check time and show stale or unknown status as appropriate.
+Remote fetching writes a Lookout-specific reference in Git metadata. A failed fetch preserves the last successful comparison for that upstream and displays it as stale. A repository without a successful remote check has unknown status.
 
 ## Installation
 
-No installer is available yet. Once the first release is published:
+1. Open [Lookout 0.0.1 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1).
+2. Download `Lookout-0.0.1.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
+4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
-1. Visit the [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) page.
-2. Download the latest Lookout `.dmg` for your Mac.
-3. Open the disk image and drag `Lookout.app` into Applications.
-4. Launch Lookout and locate its icon in the macOS menu bar.
-5. Open Settings and choose the directories you want to monitor.
+The 0.0.1 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
 
 ### System requirements
 
-- macOS — minimum supported version to be confirmed before the first release.
-- A working Git installation (for example, through Apple's Command Line Tools).
-- Existing Git credentials or SSH configuration for repositories that require authentication.
-- Internet access for remote monitoring and application updates; local checks should work offline.
+- macOS 14 or later. The app bundle contains Apple Silicon and Intel executables.
+- Git installed through Apple Command Line Tools, Xcode or a supported executable on the local path.
+- Existing Git credentials or SSH configuration for authenticated remotes. Local checks work offline.
 
-Apple Silicon and Intel compatibility will be documented once the build and testing targets are established. Apple Developer ID signing and notarisation status will be stated in the release notes; Sparkle update signing is not a replacement for them.
+### Known limitations
+
+Discovery skips symlinked descendants and common dependency directories. Basic Git metadata files are recognised, with fuller worktree, submodule and exclusion controls planned for 0.0.2. Remote comparisons require an available upstream commit. Shallow histories and repositories that depend on interactive credentials can yield incomplete or unavailable results. The ad-hoc preview is intended for development distribution.
+
+### Build from source
+
+Install Swift 6 or newer and Apple’s developer tools. Run `scripts/test.sh`, `scripts/build-app.sh` and `scripts/package-dmg.sh` to produce the universal app and drag-and-drop DMG in `dist/`. See [architecture](docs/ARCHITECTURE.md), [test coverage](docs/TESTING.md) and [the release procedure](docs/RELEASING.md).
 
 ## Roadmap
 
-Lookout will be developed in incremental milestones. Every milestone below is planned; checkboxes will be updated as features are implemented and verified.
+Lookout is developed in incremental milestones. Checkboxes track implemented and verified features.
 
 | Version | Milestone |
 | --- | --- |
@@ -102,15 +105,15 @@ Lookout will be developed in incremental milestones. Every milestone below is pl
 The minimum viable application, with a reliable distribution and update pipeline from day one.
 
 - [ ] Native SwiftUI/AppKit menu bar interface with light and dark mode support.
-- [ ] Add, remove and persist multiple monitored root directories.
-- [ ] Recursively discover Git repositories and find newly created repositories on subsequent scans.
-- [ ] Deduplicate repositories discovered through overlapping directories.
-- [ ] Display current branch and staged, unstaged and untracked change counts.
-- [ ] Detect ahead, behind and diverged states against the configured upstream.
-- [ ] Handle missing upstreams, failed fetches and unknown remote status without misleading indicators.
-- [ ] Configurable automatic refresh and manual refresh; display last successful check.
+- [x] Add, remove and persist multiple monitored root directories.
+- [x] Recursively discover Git repositories and find newly created repositories on subsequent scans.
+- [x] Deduplicate repositories discovered through overlapping directories.
+- [x] Display current branch and staged, unstaged and untracked change counts.
+- [x] Detect ahead, behind and diverged states against the configured upstream.
+- [x] Handle missing upstreams, failed fetches and unknown remote status without misleading indicators.
+- [x] Configurable automatic refresh and manual refresh; display last successful check.
 - [ ] Menu bar attention count and compact repository list.
-- [ ] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
+- [x] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
 - [ ] Persist preferences across launches and updates.
 - [ ] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
 - [ ] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
@@ -256,23 +259,23 @@ Polish the application and establish a dependable stable update channel.
 
 ## Automatic updates and release engineering
 
-[Sparkle](https://sparkle-project.org/) is a first-release requirement, not a future milestone. Once configured, Lookout will check for updates over HTTPS, verify their authenticity and install them without requiring users to manually download each DMG.
+Lookout uses [Sparkle](https://sparkle-project.org/) 2.10.1 for native update checks, download and installation over HTTPS. It verifies the appcast, release notes and update archive with Lookout’s embedded EdDSA key.
 
-| Resource | Planned location |
+| Resource | Location |
 | --- | --- |
 | Source code | [GitHub repository](https://github.com/matthewjrallen/lookout) |
 | Download archives | [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) |
-| Sparkle update feed | `https://matthewjrallen.github.io/lookout/appcast.xml` |
+| Sparkle update feed | [Signed GitHub Pages appcast](https://matthewjrallen.github.io/lookout/appcast.xml) |
 | Public verification key | Embedded in `Lookout.app` as `SUPublicEDKey` |
 | Archive verification signature | Published in `appcast.xml` as `sparkle:edSignature` |
-| Optional human-readable checksums | `SHA256SUMS.txt` attached to each release |
+| SHA-256 checksums | `SHA256SUMS.txt` attached to each release |
 
-The appcast URL is reserved for the planned setup; it is not claimed to be live yet. Sparkle's verification material is the public key embedded in the app and the signature in the hosted appcast. A checksum file is useful for manual verification but does not replace Sparkle's cryptographic signature. Where supported by the chosen Sparkle version, use signed feeds and release notes as well.
+The Pages deployment carries the signed appcast, signed release notes, public key and versioned checksums. [Release engineering](docs/RELEASING.md) covers publication, validation and key recovery.
 
 ### Release channels
 
 - **Stable:** only releases explicitly approved for stable distribution.
-- **Pre-release:** opt-in access to development builds and preview releases; initially the primary testing channel.
+- **Pre-release:** development builds and preview releases. This channel is enabled by default in 0.0.1 and can be turned off in Settings.
 
 Each development milestone and subsequent update is to be tagged (for example, `v0.0.1`) and published as a GitHub pre-release through the release workflow. Sparkle channel metadata must explicitly distinguish pre-release items from stable ones; a GitHub pre-release flag alone does not control Sparkle eligibility. The first development build should make the preview channel available by default, with a clearly labelled setting. A future stable release should default to the stable channel.
 
@@ -348,7 +351,7 @@ Lookout is part of a growing collection of focused macOS utilities by [Matthew A
 
 ## Acknowledgements
 
-Lookout is planned to use [Git](https://git-scm.com/) for repository operations and [Sparkle](https://sparkle-project.org/) for secure automatic updates. Additional third-party components and their licences will be credited as they are incorporated.
+Lookout uses [Git](https://git-scm.com/) for repository operations and [Sparkle](https://sparkle-project.org/) for secure updates. The app bundle includes Sparkle’s acknowledgements and licence.
 
 ---
 

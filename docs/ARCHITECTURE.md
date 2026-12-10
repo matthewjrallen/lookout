@@ -1,0 +1,12 @@
+# Architecture
+
+Lookout targets macOS 14 and later. The SwiftPM executable embeds Sparkle 2.10.1 from its official, checksum-pinned universal XCFramework. The rest of the runtime uses Apple frameworks and the installed Git executable.
+
+- **Lifecycle and interface.** An accessory `NSApplication` owns the menu bar item, transient popover, folder picker and native windows. SwiftUI views observe the monitoring state and preferences. The original icon artwork is generated from [scripts/draw-icons.swift](../scripts/draw-icons.swift).
+- **Discovery and storage.** Lookout scans canonical roots on a background task, skips linked descendants, Git metadata and common dependency directories, and unions canonical repository paths across roots. An unreadable subtree retains its last known membership. UserDefaults stores paths, discovery membership and preferences. Git samples are held in memory.
+- **Local status.** The Git client parses the NUL-delimited porcelain v2 stream, including rename source records and unmerged entries. It obtains the upstream from the current branch’s Git configuration. Counts refer to files, with a file changed in both the index and working tree counted once in the total.
+- **Remote status.** An explicit fetch mapping writes the configured source ref into a private `refs/lookout/` ref tied to the branch, remote and effective URL. This leaves the working tree, current branch, index, normal tracking refs and `FETCH_HEAD` outside the fetch update. The client compares the last successfully captured remote commit with the sampled local HEAD. Failures retain the last successful result for the same upstream and identify it as stale. A local upstream is compared directly.
+- **Scheduling.** One refresh cycle runs at a time and processes up to three repositories concurrently. Refreshes coalesce, repository results appear as they arrive, and interval deadlines are recalculated after checks. Monotonic command deadlines kill the Git process group on timeout. Authentication failures have a 30-minute cooldown for automatic requests.
+- **Updates.** Sparkle controls checking, native update windows, validation, installation and relaunch. Lookout supplies allowed channels through its delegate. The production feed and trust anchor are compiled into the bundle’s Info.plist. See [RELEASING.md](RELEASING.md).
+
+The app uses existing Git credential helpers and SSH configuration. Standard SSH is run in batch mode and Git prompts are disabled. Errors shown in the UI use fixed messages without remote URLs or command output.

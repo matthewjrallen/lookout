@@ -1,0 +1,135 @@
+name: Publish Lookout
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+      channel:
+        description: Sparkle and GitHub release channel
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
+      mode:
+        description: Publish with the production secret or deploy an existing signed release
+        type: choice
+        options: [deploy, publish]
+        default: deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lookout-release-and-appcast
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: production
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select a tag on main
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor "$TAG^{commit}" HEAD
+          git checkout --detach "refs/tags/$TAG"
+      - name: Configure Apple signing when credentials are present
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ vars.APPLE_NOTARY_ISSUER }}
+        run: scripts/configure-ci-signing.sh
+      - name: Build, verify and publish
+        env:
+          LOOKOUT_SPARKLE_PRIVATE_KEY: ${{ secrets.LOOKOUT_SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$LOOKOUT_SPARKLE_PRIVATE_KEY" ]]; then
+            echo "::error::Configure the existing Sparkle identity in the production environment or publish with the macOS Keychain."
+            exit 1
+          fi
+          scripts/stage-release.sh "$TAG" "$CHANNEL"
+
+  prepare:
+    if: always() && github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || (inputs.mode == 'deploy' && needs.publish.result == 'skipped'))
+    needs: publish
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate and stage the published site
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor "$TAG^{commit}" HEAD
+          latest="$(gh release list --exclude-drafts --limit 1000 --json tagName | python3 -c '
+          import json, re, sys
+          tags = [i["tagName"] for i in json.load(sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", i["tagName"])]
+          print(max(tags, key=lambda t: tuple(map(int, t[1:].split("."))), default=""))')"
+          [[ "$latest" == "$TAG" ]]
+          git checkout --detach "refs/tags/$TAG"
+          mkdir -p dist/pages
+          gh release download "$TAG" --pattern Lookout-update-site.tar.gz --dir dist
+          gh release download "$TAG" --pattern "Lookout-${TAG#v}.dmg" --dir dist
+          tar -xzf dist/Lookout-update-site.tar.gz -C dist/pages
+          key=$(plutil -extract SUPublicEDKey raw Resources/Info.plist)
+          build=$(plutil -extract CFBundleVersion raw Resources/Info.plist)
+          python3 scripts/verify-feed.py --site dist/pages --key "$key" --version "${TAG#v}" --build "$build" --channel "$CHANNEL" --archive "dist/Lookout-${TAG#v}.dmg"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+
+  verify:
+    needs: deploy
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify public HTTPS downloads, feed and verification material
+        run: |
+          git checkout --detach "refs/tags/$TAG"
+          mkdir -p dist/pages
+          gh release download "$TAG" --pattern Lookout-update-site.tar.gz --dir dist
+          tar -xzf dist/Lookout-update-site.tar.gz -C dist/pages
+          key=$(plutil -extract SUPublicEDKey raw Resources/Info.plist)
+          build=$(plutil -extract CFBundleVersion raw Resources/Info.plist)
+          python3 scripts/verify-feed.py --site dist/pages --key "$key" --version "${TAG#v}" --build "$build" --channel "$CHANNEL" --public

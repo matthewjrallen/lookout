@@ -1,0 +1,143 @@
+import LookoutCore
+import SwiftUI
+
+struct SettingsView: View {
+    @Bindable var preferences: Preferences
+    let monitor: Monitor
+    let updates: Updates
+    let addFolder: () -> Void
+    private typealias FolderSelection = State<String?>
+    @FolderSelection private var selectedFolder = nil
+
+    var body: some View {
+        TabView {
+            general.tabItem { Label("General", systemImage: "gearshape") }
+            folders.tabItem { Label("Monitored Folders", systemImage: "folder") }
+            updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+        }
+        .padding(16)
+        .frame(width: 560, height: 380)
+        .onChange(of: preferences.intervals) { monitor.intervalsChanged() }
+    }
+
+    private var general: some View {
+        Form {
+            Section("Menu bar") {
+                Toggle("Show repository attention count", isOn: $preferences.showCount)
+            }
+            Section("Refresh intervals") {
+                interval("Local Git status", value: $preferences.intervals.local, options: [15, 30, 60, 120, 300])
+                interval("Remote fetch", value: $preferences.intervals.remote, options: [60, 120, 300, 600, 900, 1800])
+                interval("Repository discovery", value: $preferences.intervals.discovery, options: [60, 120, 300, 600, 900, 1800])
+            }
+            Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
+        }
+        .formStyle(.grouped)
+    }
+
+    private func interval(_ title: String, value: Binding<Int>, options: [Int]) -> some View {
+        Picker(title, selection: value) {
+            ForEach(Array(Set(options + [value.wrappedValue])).sorted(), id: \.self) { seconds in
+                let duration = Duration.seconds(seconds)
+                Text(duration.formatted(.units(allowed: [.minutes, .seconds], width: .wide))).tag(seconds)
+            }
+        }
+    }
+
+    private var folders: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            List(selection: $selectedFolder) {
+                ForEach(monitor.folders) { folder in
+                    HStack(spacing: 10) {
+                        Image(systemName: folder.availability == .unavailable ? "folder.badge.questionmark" : "folder")
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(folder.name).fontWeight(.medium)
+                            Text(folder.path).font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("\(folder.repositories.count) \(folder.repositories.count == 1 ? "repository" : "repositories")")
+                                .font(.caption.monospacedDigit())
+                            Text(folder.availability.label).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                    .tag(folder.path)
+                    .help(folder.path)
+                }
+            }
+            .overlay {
+                if monitor.folders.isEmpty {
+                    ContentUnavailableView("No Monitored Folders", systemImage: "folder",
+                                           description: Text("Add folders to discover the Git repositories inside them."))
+                }
+            }
+            .border(.quaternary)
+            HStack {
+                Button(action: addFolder) { Label("Add Folders…", systemImage: "plus") }
+                Button(role: .destructive, action: removeSelected) { Label("Remove", systemImage: "minus") }
+                    .disabled(selectedFolder == nil)
+                Spacer()
+                if monitor.isRefreshing { ProgressView().controlSize(.small) }
+                Button("Scan for Repositories", action: monitor.scan)
+                    .disabled(monitor.folders.isEmpty || monitor.isRefreshing)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func removeSelected() {
+        guard let selectedFolder else { return }
+        preferences.remove(selectedFolder)
+        self.selectedFolder = nil
+        monitor.foldersChanged()
+    }
+
+    private var updateSettings: some View {
+        Form {
+            Section("Lookout") {
+                LabeledContent("Installed Version", value: "\(AppInfo.version) (\(AppInfo.build))")
+                LabeledContent("Update Channel", value: preferences.includesPreReleases ? "Pre-release" : "Stable")
+            }
+            Section("Software Updates") {
+                Toggle("Automatically check for updates", isOn: Binding(
+                    get: { updates.automatic }, set: updates.setAutomatic
+                ))
+                Toggle("Include pre-release updates", isOn: $preferences.includesPreReleases)
+                    .onChange(of: preferences.includesPreReleases) { updates.channelChanged() }
+                Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck)
+                Link("GitHub Releases", destination: AppInfo.releases)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct AboutView: View {
+    var body: some View {
+        VStack(spacing: 9) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().aspectRatio(contentMode: .fit).frame(width: 92, height: 92)
+                .accessibilityHidden(true)
+            Text("Lookout").font(.largeTitle.weight(.semibold))
+            Text("Version \(AppInfo.version) (\(AppInfo.build))").foregroundStyle(.secondary)
+            Text("Keep watch over your Git repositories.").font(.callout).padding(.top, 3)
+            Text("Created by Matthew Allen").font(.callout)
+            HStack(spacing: 15) {
+                Link("GitHub Repository", destination: AppInfo.repository)
+                Link("Report an Issue", destination: AppInfo.issues)
+            }
+            .padding(.vertical, 5)
+            Divider()
+            Text("Updates powered by Sparkle. Repository status provided by Git.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let license = Bundle.main.url(forResource: "Sparkle-LICENSE", withExtension: "txt") {
+                Link("Sparkle Acknowledgements", destination: license).font(.caption)
+            }
+        }
+        .padding(24)
+        .frame(width: 390)
+    }
+}
