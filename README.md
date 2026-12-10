@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.0.1 is the first pre-release milestone. See the [releases page](https://github.com/matthewjrallen/lookout/releases) and the roadmap below.
+> **Development status.** Version 0.0.1 is available for manual installation from [GitHub Releases](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.1). The automatic update URL is pending an HTTPS-only redirect from GitHub Pages.
 
 ## Why Lookout?
 
@@ -104,7 +104,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 
 The minimum viable application, with a reliable distribution and update pipeline from day one.
 
-- [ ] Native SwiftUI/AppKit menu bar interface with light and dark mode support.
+- [x] Native SwiftUI/AppKit menu bar interface with light and dark mode support.
 - [x] Add, remove and persist multiple monitored root directories.
 - [x] Recursively discover Git repositories and find newly created repositories on subsequent scans.
 - [x] Deduplicate repositories discovered through overlapping directories.
@@ -112,12 +112,12 @@ The minimum viable application, with a reliable distribution and update pipeline
 - [x] Detect ahead, behind and diverged states against the configured upstream.
 - [x] Handle missing upstreams, failed fetches and unknown remote status without misleading indicators.
 - [x] Configurable automatic refresh and manual refresh; display last successful check.
-- [ ] Menu bar attention count and compact repository list.
+- [x] Menu bar attention count and compact repository list.
 - [x] Background Git execution without blocking the interface or prompting for credentials unexpectedly.
 - [x] Persist preferences across launches and updates.
 - [x] Integrate Sparkle, including automatic and manual update checks and a pre-release channel toggle.
 - [ ] Establish persistent EdDSA signing keys, signed update archives and the GitHub Pages appcast.
-- [ ] Build a drag-and-drop DMG and publish the first GitHub pre-release.
+- [x] Build a drag-and-drop DMG and publish the first GitHub pre-release.
 - [ ] Establish repeatable build, test, release and appcast publishing workflows.
 - [x] Verify an installed build can discover and install a higher-build-number signed test update, retaining its settings.
 

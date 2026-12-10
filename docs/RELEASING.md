@@ -33,3 +33,7 @@ If the repository owner has provisioned the existing private key as the encrypte
 Use `stable` only with explicit approval. Sparkle receives the explicit `stable` or `prerelease` channel element for each release. Stable clients allow the stable channel, and pre-release clients allow both. Older notes, checksums and feed items are carried forward by the signed site snapshot. Deltas are disabled for 0.0.1. The site includes the signed feed and versioned notes, the public EdDSA key and matching checksums.
 
 References are the [Sparkle setup guide](https://sparkle-project.org/documentation/), [publishing guide](https://sparkle-project.org/documentation/publishing/) and [customisation guide](https://sparkle-project.org/documentation/customization/).
+
+## GitHub Pages HTTPS redirects
+
+The required feed URL is `https://matthewjrallen.github.io/lookout/appcast.xml`. GitHub Pages currently inherits `matthewallen.me` from the user site and issues a redirect to an HTTP URL. The signed feed and related files are served directly over HTTPS at `https://matthewallen.me/lookout/appcast.xml`, but the verification job deliberately requires HTTPS for every redirect. Resolve the redirect at the Pages domain configuration before relying on automatic updates. Then rerun **Publish Lookout** in `deploy` mode for `v0.0.1` and verify the canonical URL and all referenced assets.
