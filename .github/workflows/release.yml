@@ -87,13 +87,13 @@ jobs:
           tags = [i["tagName"] for i in json.load(sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", i["tagName"])]
           print(max(tags, key=lambda t: tuple(map(int, t[1:].split("."))), default=""))')"
           [[ "$latest" == "$TAG" ]]
-          git checkout --detach "refs/tags/$TAG"
           mkdir -p dist/pages
+          git show "refs/tags/$TAG:Resources/Info.plist" > dist/release-info.plist
           gh release download "$TAG" --pattern Lookout-update-site.tar.gz --dir dist
           gh release download "$TAG" --pattern "Lookout-${TAG#v}.dmg" --dir dist
           tar -xzf dist/Lookout-update-site.tar.gz -C dist/pages
-          key=$(plutil -extract SUPublicEDKey raw Resources/Info.plist)
-          build=$(plutil -extract CFBundleVersion raw Resources/Info.plist)
+          key=$(plutil -extract SUPublicEDKey raw dist/release-info.plist)
+          build=$(plutil -extract CFBundleVersion raw dist/release-info.plist)
           python3 scripts/verify-feed.py --site dist/pages --key "$key" --version "${TAG#v}" --build "$build" --channel "$CHANNEL" --archive "dist/Lookout-${TAG#v}.dmg"
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -126,10 +126,10 @@ jobs:
           persist-credentials: false
       - name: Verify public HTTPS downloads, feed and verification material
         run: |
-          git checkout --detach "refs/tags/$TAG"
           mkdir -p dist/pages
+          git show "refs/tags/$TAG:Resources/Info.plist" > dist/release-info.plist
           gh release download "$TAG" --pattern Lookout-update-site.tar.gz --dir dist
           tar -xzf dist/Lookout-update-site.tar.gz -C dist/pages
-          key=$(plutil -extract SUPublicEDKey raw Resources/Info.plist)
-          build=$(plutil -extract CFBundleVersion raw Resources/Info.plist)
+          key=$(plutil -extract SUPublicEDKey raw dist/release-info.plist)
+          build=$(plutil -extract CFBundleVersion raw dist/release-info.plist)
           python3 scripts/verify-feed.py --site dist/pages --key "$key" --version "${TAG#v}" --build "$build" --channel "$CHANNEL" --public

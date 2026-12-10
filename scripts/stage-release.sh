@@ -97,7 +97,8 @@ trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true; rm -rf "$work"' EXIT
 app="$mount/Lookout.app"
 info="$app/Contents/Info.plist"
 codesign --verify --deep --strict "$app"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Lookout"
+archs=" $(lipo -archs "$app/Contents/MacOS/Lookout") "
+[[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]]
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == "$bundle" ]]
 [[ "$(plutil -extract CFBundleShortVersionString raw "$info")" == "$version" ]]
@@ -125,7 +126,7 @@ else
         tar -xzf "$work/$snapshot" -C "$work/site"
     else
         if [[ -n "$previous" ]]; then cp "$work/site/appcast.xml" "$work/updates/"; fi
-        ln "$archive" "$work/updates/$name.dmg"
+        cp "$archive" "$work/updates/$name.dmg"
         cp "$notes.html" "$work/updates/$name.html"
         sign generate_appcast --maximum-versions 0 --maximum-deltas 0 --channel "$channel" \
             --download-url-prefix "https://github.com/$repo/releases/download/$tag/" \
