@@ -98,6 +98,7 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
     var localStatusFingerprint: String?
     public internal(set) var lastActivity: Date?
     public internal(set) var lastCommit: Date?
+    public internal(set) var lastExplicitFetch: Date?
 
     public init(path: String) { self.path = path }
 

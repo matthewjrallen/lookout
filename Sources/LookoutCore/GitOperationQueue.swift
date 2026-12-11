@@ -1,0 +1,303 @@
+import Foundation
+import Observation
+
+public struct GitOperationPreferences: Codable, Equatable, Sendable {
+    public var showsBulkActions = true
+    public var showsContextualActions = true
+    public var confirmsDefaultBranch = true
+    public var maximumConcurrentFetches = 2
+    public var historyDays = 30
+
+    public init() {}
+}
+
+public struct GitOperationRecord: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let batchID: UUID
+    public let isBulk: Bool
+    public let action: GitAction
+    public let path: String
+    public let name: String
+    public let branch: String?
+    public let destination: String?
+    public let destinationBranch: String?
+    public let before: Divergence?
+    public var after: Divergence?
+    public var state: GitOperationState
+    public var message: String
+    public var startedAt: Date?
+    public var completedAt: Date?
+
+    public var duration: TimeInterval? {
+        guard let startedAt, let completedAt else { return nil }
+        return completedAt.timeIntervalSince(startedAt)
+    }
+}
+
+public struct GitOperationCandidate: Identifiable, Sendable {
+    public let repository: Repository
+    public var eligibility: GitEligibility
+    public var id: String { repository.path }
+}
+
+public struct GitOperationPreview: Sendable {
+    public let id: UUID
+    public let action: GitAction
+    public let isBulk: Bool
+    public let requestedCount: Int
+    public var candidates: [GitOperationCandidate]
+    public var isPreparing: Bool
+
+    public var title: String { action.rawValue + (isBulk ? " All" : "") }
+}
+
+public struct GitOperationBatch: Sendable {
+    public let id: UUID
+    public let action: GitAction
+    public let isBulk: Bool
+    public let selectedCount: Int
+    public internal(set) var entries: [GitOperationRecord]
+    public internal(set) var cancellationRequested = false
+    public internal(set) var isRunning = true
+
+    public var title: String { action.rawValue + (isBulk ? " All" : "") }
+    public var finishedCount: Int { entries.filter { $0.state.isFinished }.count }
+    public func count(_ state: GitOperationState) -> Int { entries.filter { $0.state == state }.count }
+}
+
+@MainActor @Observable
+public final class GitOperationQueue {
+    public private(set) var preview: GitOperationPreview?
+    public private(set) var batch: GitOperationBatch?
+    public private(set) var history: [GitOperationRecord] = []
+    public var isBusy: Bool { preview != nil || batch?.isRunning == true }
+
+    private let monitor: Monitor
+    private let service: GitOperationService
+    private let preferences: Preferences
+    private let defaults: UserDefaults
+    private var preparation: Task<Void, Never>?
+
+    private struct Journal: Codable {
+        let history: [GitOperationRecord]
+        let unfinished: [GitOperationRecord]
+    }
+
+    public init(monitor: Monitor, service: GitOperationService, preferences: Preferences,
+                defaults: UserDefaults = .standard) {
+        self.monitor = monitor
+        self.service = service
+        self.preferences = preferences
+        self.defaults = defaults
+        let journal = defaults.data(forKey: "gitOperationJournal")
+            .flatMap { try? PropertyListDecoder().decode(Journal.self, from: $0) }
+        let now = Date()
+        history = (journal?.unfinished ?? []).map { record in
+            var record = record
+            record.completedAt = now
+            if record.state == .running {
+                record.state = .uncertain
+                record.message = "Lookout closed before Git reported an outcome. Check the repository status."
+            } else {
+                record.state = .cancelled
+                record.message = "Lookout closed before this repository started."
+            }
+            return record
+        } + (journal?.history ?? [])
+        pruneHistory()
+    }
+
+    public func request(_ action: GitAction, repository: Repository? = nil, remote: String? = nil) {
+        guard preview == nil, batch?.isRunning != true else { return }
+        let repositories = repository.map { [$0] } ?? monitor.repositories
+        let request = GitOperationPreview(id: UUID(), action: action, isBulk: repository == nil,
+                                          requestedCount: repositories.count, candidates: [], isPreparing: true)
+        prepare(request, repositories: repositories, remote: remote)
+    }
+
+    public func selectRemote(_ remote: String) {
+        guard let preview, !preview.isPreparing, !preview.isBulk, preview.action == .fetch,
+              let candidate = preview.candidates.first,
+              case .chooseRemote(let options) = candidate.eligibility, options.contains(remote) else { return }
+        prepare(preview, repositories: [candidate.repository], remote: remote)
+    }
+
+    public func dismissPreview() {
+        preparation?.cancel()
+        preparation = nil
+        preview = nil
+    }
+
+    public func confirm(selected paths: Set<String>, acceptsDefaultBranch: Bool = false) {
+        guard let request = preview, !request.isPreparing else { return }
+        let selected = request.candidates.compactMap(\.eligibility.target).filter { paths.contains($0.path) }
+        guard !selected.isEmpty || request.action == .fetch else { return }
+        if request.action == .push, preferences.gitOperations.confirmsDefaultBranch,
+           selected.contains(where: \.warnsAboutDefaultBranch), !acceptsDefaultBranch { return }
+        preview = nil
+        start(request, selected: selected)
+    }
+
+    public func cancelRemaining() {
+        guard batch?.isRunning == true else { return }
+        batch?.cancellationRequested = true
+        guard var entries = batch?.entries else { return }
+        let now = Date()
+        for index in entries.indices where entries[index].state == .queued {
+            entries[index].state = .cancelled
+            entries[index].message = "Cancelled before starting."
+            entries[index].completedAt = now
+            history.append(entries[index])
+        }
+        batch?.entries = entries
+        pruneHistory()
+    }
+
+    public func clearHistory() {
+        history = []
+        saveJournal()
+    }
+
+    public func pruneHistory() {
+        let days = max(1, min(90, preferences.gitOperations.historyDays))
+        let oldest = Date().addingTimeInterval(-Double(days) * 86_400)
+        history = Array(history.filter { ($0.completedAt ?? .distantPast) >= oldest }
+            .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }.prefix(200))
+        saveJournal()
+    }
+
+    public func history(repository: String = "", action: GitAction? = nil,
+                        state: GitOperationState? = nil) -> [GitOperationRecord] {
+        history.filter {
+            (repository.isEmpty || $0.name.localizedStandardContains(repository) || $0.path.localizedStandardContains(repository)) &&
+                (action == nil || $0.action == action) && (state == nil || $0.state == state)
+        }
+    }
+
+    private func prepare(_ request: GitOperationPreview, repositories: [Repository], remote: String?) {
+        preview = request
+        preview?.isPreparing = true
+        let service = self.service
+        let limit = min(2, max(1, preferences.gitOperations.maximumConcurrentFetches))
+        preparation = Task {
+            let candidates = await withTaskGroup(of: (Int, GitOperationCandidate).self) { group in
+                var remaining = repositories.enumerated().makeIterator()
+                func scheduleNext() {
+                    guard !Task.isCancelled, let (index, repository) = remaining.next() else { return }
+                    group.addTask {
+                        let report = await service.preflight(repository, action: request.action, bulk: request.isBulk, remote: remote)
+                        return (index, GitOperationCandidate(repository: repository, eligibility: report))
+                    }
+                }
+                var results: [(Int, GitOperationCandidate)] = []
+                for _ in 0..<limit { scheduleNext() }
+                while let result = await group.next() {
+                    results.append(result)
+                    scheduleNext()
+                }
+                return results.sorted { $0.0 < $1.0 }.map(\.1)
+            }
+            guard !Task.isCancelled, preview?.id == request.id else { return }
+            preparation = nil
+            var fetchedWorktrees: Set<[String]> = []
+            preview?.candidates = candidates.map { candidate in
+                var candidate = candidate
+                if request.action == .fetch, let target = candidate.eligibility.target,
+                   !fetchedWorktrees.insert(target.fetchKey).inserted {
+                    candidate.eligibility = .skipped("Shares tracking refs with another repository in this fetch.")
+                }
+                return candidate
+            }
+            preview?.isPreparing = false
+            if request.action == .fetch, let candidates = preview?.candidates,
+               request.isBulk || !candidates.contains(where: {
+                   if case .chooseRemote = $0.eligibility { return true }
+                   return false
+               }) {
+                confirm(selected: Set(candidates.compactMap(\.eligibility.target).map(\.path)))
+            }
+        }
+    }
+
+    private func start(_ request: GitOperationPreview, selected: [GitOperationTarget]) {
+        let targets = Dictionary(uniqueKeysWithValues: selected.map { ($0.path, $0) })
+        let now = Date()
+        let entries = request.candidates.map { candidate in
+            let target = candidate.eligibility.target
+            let isSelected = targets[candidate.id] != nil
+            return GitOperationRecord(
+                id: UUID(), batchID: request.id, isBulk: request.isBulk, action: request.action, path: candidate.id,
+                name: candidate.repository.name, branch: target?.branch ?? candidate.repository.tree?.branch,
+                destination: target?.destination, destinationBranch: target?.destinationBranch, before: target?.divergence,
+                state: isSelected ? .queued : .skipped,
+                message: isSelected ? "Waiting to start." : candidate.eligibility.explanation ?? "Deselected before confirmation.",
+                completedAt: isSelected ? nil : now
+            )
+        }
+        batch = GitOperationBatch(id: request.id, action: request.action, isBulk: request.isBulk,
+                                  selectedCount: selected.count, entries: entries)
+        history.append(contentsOf: entries.filter { $0.state.isFinished })
+        pruneHistory()
+        let limit = request.action == .fetch ? min(2, max(1, preferences.gitOperations.maximumConcurrentFetches)) : 1
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                var remaining = entries.filter { targets[$0.path] != nil }.makeIterator()
+                @MainActor func scheduleNext() {
+                    guard batch?.cancellationRequested == false, let entry = remaining.next(),
+                          let target = targets[entry.path] else { return }
+                    group.addTask { await self.run(entry, target: target) }
+                }
+                for _ in 0..<limit { scheduleNext() }
+                while await group.next() != nil { scheduleNext() }
+            }
+            batch?.isRunning = false
+        }
+    }
+
+    private func run(_ entry: GitOperationRecord, target: GitOperationTarget) async {
+        guard batch?.cancellationRequested == false else { return }
+        let directory = target.layout.commonDirectory
+        await service.git.operationLocks.acquire(directory)
+        if batch?.cancellationRequested == false {
+            if let current = monitor.operationRepository(target) {
+                if let index = batch?.entries.firstIndex(where: { $0.id == entry.id }) {
+                    batch?.entries[index].state = .running
+                    batch?.entries[index].message = "Checking repository and running Git."
+                    batch?.entries[index].startedAt = Date()
+                    saveJournal()
+                }
+                monitor.beginOperation(target)
+                let result = await service.execute(entry.action, target: target, repository: current, bulk: entry.isBulk) {
+                    await self.monitor.operationRepository(target) != nil
+                }
+                let updated = await monitor.finishOperation(target, result: result, service: service)
+                finish(entry.id, result: result, after: updated?.remote.divergence)
+                await service.git.operationLocks.release(directory)
+                if result.needsRemoteRefresh { monitor.refreshAfterOperation(target) }
+                return
+            } else {
+                finish(entry.id, result: .init(state: .skipped, message: "The repository is paused, excluded or unavailable."))
+            }
+        }
+        await service.git.operationLocks.release(directory)
+    }
+
+    private func finish(_ id: UUID, result: GitOperationResult, after: Divergence? = nil) {
+        guard let index = batch?.entries.firstIndex(where: { $0.id == id }),
+              var record = batch?.entries[index] else { return }
+        record.state = result.state
+        record.message = result.message
+        record.after = after
+        record.completedAt = Date()
+        batch?.entries[index] = record
+        history.append(record)
+        pruneHistory()
+    }
+
+    private func saveJournal() {
+        let entries = batch?.entries ?? []
+        let pending = entries.filter { $0.state == .running } + entries.filter { $0.state == .queued }
+        let journal = Journal(history: history, unfinished: Array(pending.prefix(200)))
+        defaults.set(try? PropertyListEncoder().encode(journal), forKey: "gitOperationJournal")
+    }
+}

@@ -83,6 +83,7 @@ struct InspectorDetailsView: View {
                     value("Last Local Commit", formatted(repository.lastCommit))
                     value("Last Successful Local Check", formatted(repository.localCheckedAt))
                     value("Last Successful Remote Check", formatted(repository.remote.checkedAt))
+                    if let fetched = repository.lastExplicitFetch { value("Last Explicit Fetch", formatted(fetched)) }
                     value("Last Remote Check Attempt", formatted(repository.remote.attemptedAt))
                 }
                 group("Monitoring") {

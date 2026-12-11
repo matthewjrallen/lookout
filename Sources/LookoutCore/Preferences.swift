@@ -11,6 +11,9 @@ public struct RefreshIntervals: Equatable, Sendable {
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    public var gitOperations: GitOperationPreferences {
+        didSet { defaults.set(try? PropertyListEncoder().encode(gitOperations), forKey: "gitOperations") }
+    }
     public var appearance: AppearancePreferences {
         didSet { appearance.save(to: defaults) }
     }
@@ -92,6 +95,9 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        gitOperations = defaults.data(forKey: "gitOperations").flatMap {
+            try? PropertyListDecoder().decode(GitOperationPreferences.self, from: $0)
+        } ?? GitOperationPreferences()
         appearance = AppearancePreferences(defaults: defaults)
         menuBarIcon = defaults.string(forKey: "menuBarIcon").flatMap(MenuBarIcon.init(rawValue:)) ?? .binoculars
         repositoryWebsites = defaults.data(forKey: "repositoryWebsites").flatMap {

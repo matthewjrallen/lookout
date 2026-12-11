@@ -118,3 +118,34 @@ enum ProcessRunner {
         return CommandResult(code: code, output: buffers[0], error: buffers[1], expired: false)
     }
 }
+
+actor GitProcessSlots {
+    private var available = 2
+    private var waiters: [(UUID, CheckedContinuation<Void, Error>)] = []
+
+    func acquire() async throws {
+        try Task.checkCancellation()
+        if available > 0 {
+            available -= 1
+            return
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiters.append((id, continuation))
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty { available += 1 }
+        else { waiters.removeFirst().1.resume() }
+    }
+
+    private func cancel(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.0 == id }) else { return }
+        waiters.remove(at: index).1.resume(throwing: CancellationError())
+    }
+}

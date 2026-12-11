@@ -307,6 +307,55 @@ struct MilestoneTests {
         #expect(monitor.summary.uncommitted == 1)
     }
 
+    @MainActor
+    @Test func remoteComparisonUsesTheLatestLocalStatusWhenRefreshesOverlap() async throws {
+        let fixture = try Fixture()
+        let repo = try fixture.repository("collection/work")
+        let bare = fixture.root.appendingPathComponent("remote.git")
+        let peer = fixture.root.appendingPathComponent("peer")
+        try fixture.run(fixture.root, "init", "--bare", "--initial-branch=trunk", bare.path)
+        try fixture.run(repo, "remote", "add", "origin", bare.path)
+        try fixture.run(repo, "push", "-u", "origin", "trunk")
+        try fixture.run(fixture.root, "clone", bare.path, peer.path)
+        try fixture.commit("incoming", in: peer)
+        try fixture.run(peer, "push")
+
+        let fetching = fixture.root.appendingPathComponent("fetching").path
+        let comparing = fixture.root.appendingPathComponent("remote-comparison").path
+        let release = fixture.root.appendingPathComponent("release-comparison").path
+        let wrapper = try fixture.script("""
+        for argument in "$@"; do
+            if [ "$argument" = fetch ]; then
+                /usr/bin/touch '\(fetching)'
+            elif [ "$argument" = rev-list ] && [ -f '\(fetching)' ] && /bin/mkdir '\(comparing)' 2>/dev/null; then
+                while [ ! -f '\(release)' ]; do /bin/sleep 0.05; done
+            fi
+        done
+        exec '\(fixture.git)' "$@"
+        """)
+        let (preferences, defaults, suite) = try settings(for: repo.deletingLastPathComponent())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monitor = Monitor(preferences: preferences, checker: GitClient(executable: wrapper.path))
+        monitor.start()
+        defer { monitor.willSleep() }
+
+        try await until { FileManager.default.fileExists(atPath: comparing) }
+        try fixture.commit("outgoing", in: repo)
+        try fixture.write("uncommitted", "new.txt", in: repo)
+        try await until {
+            monitor.repositories.first?.tree?.untracked == 1 && monitor.repositories.first?.remote.divergence?.ahead == 1
+        }
+        #expect(monitor.isRefreshing)
+        try fixture.write("", "release-comparison", in: fixture.root)
+        try await until { !monitor.isRefreshing }
+
+        let result = try #require(monitor.repositories.first)
+        #expect(result.tree?.changed == 1)
+        #expect(result.remote.divergence == Divergence(ahead: 1, behind: 1))
+        #expect(!result.isSynchronized)
+        #expect(monitor.summary.attention == 1)
+    }
+
     @Test func transientFailuresBackOffAndExplicitRetryRecovers() async throws {
         let fixture = try Fixture()
         let repo = try fixture.repository("work")

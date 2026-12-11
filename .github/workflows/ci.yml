@@ -13,6 +13,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/test.sh
+      # Git fixtures spawn subprocesses and measure filesystem events on the shared runner.
+      - run: scripts/test.sh --no-parallel
       - run: scripts/build-app.sh
       - run: scripts/package-dmg.sh

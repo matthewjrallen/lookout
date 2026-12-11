@@ -146,3 +146,31 @@ The [0.2.5 menu bar](releases/screenshots/0.2.6-menu-bar-before.png) and [0.2.6 
 ## Attention badge refinement in 0.2.7
 
 The menu bar drawing test also checks the 12-point badge, padding and visual centring of the count at 1× and 2×. The [0.2.6 baseline](releases/screenshots/0.2.7-attention-badge-before.png) and [0.2.7 review build](releases/screenshots/0.2.7-attention-badge-after.png) show the Git Branch icon with two repositories needing attention at native Retina scale.
+
+## Git quick actions in 0.3.0
+
+Run `scripts/test.sh` for temporary local checkout and bare-remote tests. The Git operation suites cover explicit refs, private and ordinary comparison state, branch and working-tree changes after confirmation, non-force push rejection, hooks, fast-forward-only pull, untracked and ignored files, configuration overrides, and linked worktrees and submodules. The queue tests cover selection, default-branch confirmation, cancellation, monitoring during a held operation, progress, stale previews, history and existing preference profiles. Hosted CI runs the suite serially to avoid fixture timeouts when Git subprocesses compete for the runner.
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh` in a logged-in macOS session. The quick-action window test renders the real SwiftUI views with disposable repositories and drives a pull and a push, including monitoring after the windows are dismissed. The issue #10 regression checks five unstaged files and one untracked file, the six-file total, Inspector status, attention counts, keyboard selection and automatic return to clean. Set `LOOKOUT_SCREENSHOT_DIR` to an existing review directory to save the captures.
+
+To verify the packaged app interactively, use disposable repositories for incoming, outgoing, modified and diverged branches alongside a paused repository and an unavailable remote. Review individual commit lists and the pull and push previews, then approve only the intended targets. Select and deselect targets in bulk previews. Cancel queued work during a slow fetch and confirm the active operation reports its actual result. Reopen the popover and review the badge, Inspector status and history. Check keyboard navigation, VoiceOver and operation windows in the native appearance and a colour theme.
+
+Run the collection benchmark with `LOOKOUT_BENCHMARK=1 scripts/test.sh --filter benchmarkFetchAll` for 10, 50 and 100 repositories with local bare remotes. Run the collection sizes separately for comparable wall-clock timings. Use the existing packaged app and Sparkle checks above for the review DMG and the signed post-merge update.
+
+The local review package is version 0.3.0 build 10. SHA-256 verification and read-only mounting passed. The DMG includes the Applications shortcut and release notes. Strict nested code-signature verification passed for the ad-hoc signed app, and the app and Sparkle framework both have arm64 and x86_64 slices. Both app slices target macOS 14.0.
+
+An isolated signed Sparkle loopback DMG upgraded build 9 to build 10. Stable-only excluded the pre-release. Enabling pre-releases offered build 10 and its signed notes. Sparkle verified and installed the DMG, then relaunched the new executable. The monitored folder, refresh interval, menu bar icon, count visibility and channel preference survived. The production feed was unchanged. Native tests ran on Apple Silicon macOS 27.0.1. An Intel launch, a macOS 14 launch and a manual VoiceOver pass remain review checks.
+
+### Collection measurements
+
+Single runs on Apple Silicon macOS 27.0.1 used temporary working repositories and local bare remotes. Fetch All time includes preflight, the fetches and status reconciliation. Background refresh was measured separately with the existing nested collection harness.
+
+| Repositories | Fetch All | Background full refresh | Background file event to status | Peak concurrent fetches | Background sampled idle CPU |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 1.58 s | 1.047 s | 0.446 s | 2 | 0.01% |
+| 50 | 7.63 s | 4.265 s | 0.585 s | 2 | 0.01% |
+| 100 | 14.98 s | 8.123 s | 0.619 s | 2 | 0.00% |
+
+### Native captures
+
+[Popover actions](releases/screenshots/0.3.0-quick-actions.png) · [Inspector review](releases/screenshots/0.3.0-inspector-actions.png) · [Pull confirmation](releases/screenshots/0.3.0-pull-confirmation.png) · [Push confirmation](releases/screenshots/0.3.0-push-confirmation.png) · [Bulk preview](releases/screenshots/0.3.0-bulk-preview.png) · [Progress](releases/screenshots/0.3.0-operation-progress.png) · [Results](releases/screenshots/0.3.0-operation-results.png) · [History](releases/screenshots/0.3.0-operation-history.png) · [Issue #10 regression](releases/screenshots/0.3.0-corrected-status.png)

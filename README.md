@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.2.7 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.3.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -26,6 +26,7 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 - **Branch information** — show the current branch, upstream and synchronisation state.
 - **Menu bar overview** — see how many unique repositories need attention without opening a window.
 - **Configurable refresh** — automatic checks and a manual refresh option.
+- **Git quick actions** — fetch, fast-forward pull and push individual repositories or a selection of monitored repositories.
 - **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
 - **Automatic updates** — receive signed application updates through Sparkle from the first release.
 
@@ -61,6 +62,22 @@ Filesystem events normally trigger a local check within one to two seconds. This
 In **Settings → Exclusions**, toggle default directory names or add custom names and absolute paths. Names match the entire directory name and are case-sensitive. Paths exclude the directory and its descendants. Git metadata is always skipped during discovery. Lookout can discover nested repositories, linked worktrees and initialised submodules. It keeps each working tree’s branch and status separate.
 
 Control an individual repository from its context menu. **Pause Monitoring** keeps its last status visible and takes it out of the attention count. **Exclude Repository** hides the repository and leaves any nested repositories eligible for monitoring. Restore excluded repositories in Settings. Both controls persist across launches. **Settings → General → Launch at Login** uses macOS Login Items and may require approval in System Settings.
+
+
+## Git quick actions
+
+Use a repository’s actions menu or the Repository Inspector to fetch, pull or push. The Inspector’s Incoming and Outgoing sections show the commits you can review before proceeding. **Fetch All**, **Pull All** and **Push All** are available in the menu bar popover.
+
+- Fetch updates ordinary remote-tracking refs without pruning branches, updating tags or recursing into submodules. Lookout selects the upstream remote, or the sole configured remote. If neither choice is clear, choose a remote on the individual repository.
+- Pull requires a clean, checked-out branch with a remote upstream and incoming commits. Lookout displays the branch, upstream and freshness, then applies only the confirmed fast-forward. Git also protects ignored files from being overwritten.
+- Push previews the committed changes and their destination. A single-repository push may leave staged, unstaged and untracked files in place. Bulk push requires clean working trees. Lookout sends one explicit commit and branch refspec and respects Git hooks, remote permissions and branch protection.
+- Bulk pull and push show eligible and skipped repositories, with reasons. Deselect any eligible repository before confirming. Lookout checks the selected commits, targets and repository state again when each repository starts.
+
+Operations continue if you close the popover. Open **Git Operation History** from the clock menu to revisit results or copy sanitised diagnostics. You can cancel queued repositories while active commands finish. A timed-out or interrupted command may have an uncertain outcome. Lookout refreshes the affected repository and its linked worktrees.
+
+**Settings → Git Operations** controls bulk and contextual shortcuts, additional confirmation for default branches, simultaneous fetches and history retention. The default is two concurrent fetches, one pull or push at a time, and the most recent 200 results for up to 30 days. Approval remains mandatory for every pull or push.
+
+Lookout uses installed Git, existing credentials and SSH configuration. Complete any interactive authentication in your terminal. Git hooks and filters can run local code as part of the operation. Lookout skips ambiguous remotes, unsafe fetch mappings, missing upstreams and conflicting Git operations. Pull and bulk push also skip working trees with index flags that hide changes from Git status. Submodules qualify independently, and a parent pull can change a Git pointer while the child working tree stays on its previous commit. Review parent and child results before continuing when both are selected.
 
 ## Developer workflow in 0.1.0
 
@@ -256,13 +273,13 @@ Provide more context without requiring a separate Git client.
 
 Introduce explicit, user-initiated Git operations with conservative safeguards.
 
-- [ ] Fetch, fast-forward-only pull and standard push for individual repositories.
-- [ ] Fetch all monitored repositories.
-- [ ] Preview and confirm eligible bulk pull and push operations.
-- [ ] Check repository state and upstream configuration before write operations.
-- [ ] Skip unsafe or ineligible repositories and explain why.
-- [ ] Progress, cancellation where safe, results and a local operation log.
-- [ ] Refresh repository status after each operation.
+- [x] Fetch, fast-forward-only pull and standard push for individual repositories.
+- [x] Fetch all monitored repositories.
+- [x] Preview and confirm eligible bulk pull and push operations.
+- [x] Check repository state and upstream configuration before write operations.
+- [x] Skip unsafe or ineligible repositories and explain why.
+- [x] Progress, cancellation where safe, results and a local operation log.
+- [x] Refresh repository status after each operation.
 
 No automatic pulls or pushes, force pushes, hard resets or automatic discarding of changes.
 
@@ -374,14 +391,14 @@ Each development milestone and subsequent update is to be tagged (for example, `
 
 1. Complete implementation, run tests and update the roadmap and changelog.
 2. Increment the marketing version and monotonically increasing build number.
-3. Build the `.app` bundle and package the distributable DMG.
-4. Apply Apple code signing and notarisation where available, before signing the final update archive.
-5. Generate the Sparkle EdDSA signature over the exact archive that will be distributed.
-6. Submit source changes through a pull request. After review and merge, tag the reviewed commit on main and publish its pre-release with notes and download assets.
-7. Generate the appcast using Sparkle tooling, including version, channel, download URL, archive length and signature.
-8. Publish the updated feed and any referenced release notes or other update assets to GitHub Pages over HTTPS; preserve applicable stable entries.
-9. Validate the published XML, URL accessibility, archive size and signature; verify the signing identity remains consistent.
-10. Test update discovery and installation on an existing build, including settings preservation and pre-release eligibility.
+3. Build the universal review app and package a local test DMG.
+4. Submit source changes through a pull request against main. Wait for review and merge before tagging the reviewed commit.
+5. Build the production app and DMG from the tagged commit. Apply Apple code signing and notarisation where available.
+6. Sign the exact final DMG with Sparkle EdDSA and publish the pre-release with its notes and checksums through the release workflow.
+7. Generate the signed appcast with the version, channel, download URL, archive length and signature.
+8. Deploy the updated feed, signed release notes and public verification assets to GitHub Pages over HTTPS. Preserve earlier stable entries.
+9. Verify the published XML, redirect chain, download, archive size, checksum and signature.
+10. Test discovery and installation from an earlier build, including settings preservation and pre-release eligibility.
 
 A release is not complete until its appcast is published and verified. If a required secret, build tool, repository permission or hosting configuration is missing, report the blocker rather than marking the release successful or publishing an unsigned replacement.
 
@@ -408,7 +425,7 @@ See the official [Sparkle documentation](https://sparkle-project.org/documentati
 
 Lookout will not assume that every branch is called `main`, every remote is called `origin` or every repository is hosted on GitHub. It will use the configured upstream when available and distinguish missing upstreams from successful synchronisation. Git output should be parsed using machine-readable formats rather than human-oriented output. Commands should not be constructed by interpolating repository paths into shell strings.
 
-Monitoring may update remote-tracking references through `git fetch`, but must never automatically change working files, stage, commit, merge, rebase, push or discard changes. Later Git quick actions must require deliberate user interaction and clear safeguards. Credentials and sensitive remote URL components must not be written to logs or exported reports. Repository contents remain local except for normal communication with configured Git remotes, explicit user actions and optional provider integrations.
+Background monitoring fetches into Lookout’s private references and preserves working files, the index and local branches. Explicit Git quick actions update ordinary tracking refs and require approval for a fast-forward pull or a non-force push. Credentials and sensitive remote URL components must not be written to logs or exported reports. Repository contents remain local except for normal communication with configured Git remotes, explicit user actions and optional provider integrations.
 
 Build instructions will be added once the initial project structure and toolchain are established. The repository should maintain a `CHANGELOG.md` and an `AGENTS.md` describing recurring development, testing and release requirements.
 

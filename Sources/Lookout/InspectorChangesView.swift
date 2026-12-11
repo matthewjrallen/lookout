@@ -8,7 +8,6 @@ struct InspectorChangesView: View {
     let reload: Int
     let copy: (String, String) -> Void
     let open: (InspectedFile, Bool) -> Void
-    let changedCount: (Int, Date?) -> Void
 
     @Environment(\.themePalette) private var palette
     @ViewState<[InspectedFile]> private var files = []
@@ -50,7 +49,6 @@ struct InspectorChangesView: View {
                 let latest = try await inspector.changes(in: repository.path)
                 guard !Task.isCancelled else { return }
                 files = latest
-                changedCount(Set(latest.map(\.path)).count, repository.localCheckedAt)
                 failure = nil
                 loaded = true
             } catch {

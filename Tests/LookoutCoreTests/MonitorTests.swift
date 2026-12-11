@@ -119,6 +119,84 @@ struct MonitorTests {
     }
 
     @MainActor
+    @Test func statusGroupsAndInspectorAgreeThroughAutomaticLocalChecks() async throws {
+        let fixture = try Fixture()
+        let repo = try fixture.repository("work")
+        let bare = fixture.root.appendingPathComponent("remote.git")
+        let peer = fixture.root.appendingPathComponent("peer")
+        try fixture.run(fixture.root, "init", "--bare", "--initial-branch=trunk", bare.path)
+        try fixture.run(repo, "remote", "add", "origin", bare.path)
+        let tracked = (1...5).map { "tracked-\($0).txt" }
+        for file in tracked { try fixture.write("original\n", file, in: repo) }
+        try fixture.run(repo, "add", ".")
+        try fixture.run(repo, "commit", "-m", "Track five files")
+        try fixture.run(repo, "push", "-u", "origin", "trunk")
+        try fixture.run(fixture.root, "clone", bare.path, peer.path)
+
+        let suite = "LookoutTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+        preferences.add([repo])
+        let client = GitClient(executable: fixture.git)
+        let monitor = Monitor(preferences: preferences, checker: client)
+        let inspector = RepositoryInspector(git: client)
+        monitor.start()
+        defer { monitor.willSleep() }
+
+        func check(staged: Int, unstaged: Int, untracked: Int, total: Int,
+                   ahead: Int = 0, behind: Int = 0) async throws {
+            let divergence = Divergence(ahead: ahead, behind: behind)
+            let result = try await waitForStatus(monitor) {
+                $0.tree?.staged == staged && $0.tree?.unstaged == unstaged && $0.tree?.untracked == untracked
+                    && $0.remote.divergence == divergence && !$0.remote.needsRemoteCheck
+            }
+            let needsAttention = total > 0 || ahead > 0 || behind > 0
+            let list = RepositoryList(repositories: monitor.repositories, folders: monitor.folders, favourites: [],
+                                      query: "", filter: .all, sort: .priority, grouping: .status,
+                                      visibility: .show, separateFavourites: false)
+            #expect(list.groups.first?.id == (needsAttention ? "attention" : "current"))
+            #expect(list.groups.first?.repositories == [result])
+            #expect(list.counts[.attention, default: 0] == (needsAttention ? 1 : 0))
+            #expect(monitor.summary.attention == (needsAttention ? 1 : 0))
+            #expect(result.isSynchronized == !needsAttention)
+            #expect(result.tree?.changed == total)
+            #expect(InspectionRange(.incoming, repository: result).count == behind)
+            #expect(InspectionRange(.outgoing, repository: result).count == ahead)
+            let files = try await inspector.changes(in: result.path)
+            #expect(Set(files.map(\.path)).count == total)
+            #expect(files.filter { $0.section == .staged }.count == staged)
+            #expect(files.filter { $0.section == .unstaged }.count == unstaged)
+            #expect(files.filter { $0.section == .untracked }.count == untracked)
+        }
+
+        try await check(staged: 0, unstaged: 0, untracked: 0, total: 0)
+        for file in tracked { try fixture.write("edited\n", file, in: repo) }
+        try await check(staged: 0, unstaged: 5, untracked: 0, total: 5)
+        try fixture.write("new\n", "new.txt", in: repo)
+        try await check(staged: 0, unstaged: 5, untracked: 1, total: 6)
+        try fixture.run(repo, "add", "--", tracked[0])
+        try fixture.write("edited again\n", tracked[0], in: repo)
+        try await check(staged: 1, unstaged: 5, untracked: 1, total: 6)
+        try fixture.run(repo, "restore", ".")
+        try FileManager.default.removeItem(at: repo.appendingPathComponent("new.txt"))
+        try await check(staged: 1, unstaged: 0, untracked: 0, total: 1)
+        try fixture.run(repo, "restore", "--source=HEAD", "--staged", "--worktree", ".")
+        try fixture.write("new\n", "new.txt", in: repo)
+        try await check(staged: 0, unstaged: 0, untracked: 1, total: 1)
+        try FileManager.default.removeItem(at: repo.appendingPathComponent("new.txt"))
+        try await check(staged: 0, unstaged: 0, untracked: 0, total: 0)
+
+        try fixture.commit("incoming", in: peer)
+        try fixture.run(peer, "push")
+        try fixture.run(repo, "fetch", "origin")
+        try await check(staged: 0, unstaged: 0, untracked: 0, total: 0, behind: 1)
+        try fixture.commit("outgoing", in: repo)
+        try fixture.write("new\n", "new.txt", in: repo)
+        try await check(staged: 0, unstaged: 0, untracked: 1, total: 1, ahead: 1, behind: 1)
+    }
+
+    @MainActor
     private func waitForStatus(_ monitor: Monitor, matching: (Repository) -> Bool) async throws -> Repository {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(8))
@@ -145,10 +223,10 @@ struct MonitorTests {
         monitor.refresh()
         monitor.didWake()
         #expect(monitor.isRefreshing)
-        let deadline = Date().addingTimeInterval(5)
-        while monitor.isRefreshing && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while monitor.isRefreshing && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        try #require(!monitor.isRefreshing)
         let counts = await checker.counts()
-        #expect(!monitor.isRefreshing)
         #expect(counts.total == 7)
         #expect(counts.peak == 3)
         #expect(monitor.repositories.count == 7)
