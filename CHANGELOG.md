@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Increased the menu bar attention badge and centred its larger semibold count over the lower-right corner of the Lookout icon. Settings previews show the same badge.
+
 ## 0.2.6
 
 - Moved the smaller attention badge onto the lower-right corner of the Lookout icon to reduce the width of the menu bar item when repositories need attention.
