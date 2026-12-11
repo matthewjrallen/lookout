@@ -417,7 +417,7 @@ struct MilestoneTests {
 }
 
 @MainActor
-private final class TestWatcher: FilesystemWatching {
+final class TestWatcher: FilesystemWatching {
     private(set) var paths: Set<String> = []
     private var handler: (@MainActor ([FilesystemEvent]) -> Void)?
 

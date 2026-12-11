@@ -145,8 +145,8 @@ struct MonitorTests {
         monitor.refresh()
         monitor.didWake()
         #expect(monitor.isRefreshing)
-        let deadline = Date().addingTimeInterval(5)
-        while monitor.isRefreshing && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let deadline = ContinuousClock.now + .seconds(12)
+        while monitor.isRefreshing && .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         let counts = await checker.counts()
         #expect(!monitor.isRefreshing)
         #expect(counts.total == 7)

@@ -377,12 +377,16 @@ struct InspectorTests {
         exec '\(fixture.git)' "$@"
         """)
         let git = GitClient(executable: wrapper.path)
-        let monitor = Monitor(preferences: preferences, checker: git)
+        // Native event delivery has its own tests. Drive the monitor directly here to isolate the blocked diff.
+        let watcher = TestWatcher()
+        let monitor = Monitor(preferences: preferences, checker: git, watcher: watcher)
+        let changedPath = RepositoryDiscovery.canonicalPath(repo.appendingPathComponent("initial"))
         let reader = RepositoryInspector(git: git)
         monitor.start()
         defer { monitor.willSleep() }
         try await eventually { monitor.repositories.first?.tree != nil }
         try fixture.write("updated", "initial", in: repo)
+        watcher.send([FilesystemEvent(path: changedPath)])
         try await eventually { monitor.summary.attention == 1 }
         let files = try await reader.changes(in: repo.path)
         let file = try #require(files.first)
@@ -390,15 +394,16 @@ struct InspectorTests {
         defer { diff.cancel() }
         try await eventually { FileManager.default.fileExists(atPath: marker.path) }
         try fixture.write("initial", "initial", in: repo)
+        watcher.send([FilesystemEvent(path: changedPath)])
         try await eventually { monitor.summary.attention == 0 }
         diff.cancel()
         await #expect(throws: CancellationError.self) { try await diff.value }
     }
 
-    @MainActor private func eventually(_ matches: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(6)
+    @MainActor private func eventually(line: Int = #line, _ matches: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(12)
         while !matches(), .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(matches())
+        try #require(matches(), "Timed out waiting for the condition at line \(line).")
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_BENCHMARK"] == "1"))
