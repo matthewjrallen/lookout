@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed stale status rows when repositories move between groups in the menu bar dropdown. The dropdown and Repository Inspector now show the same monitored changed-file total.
+
 ## 0.2.7
 
 - Increased the menu bar attention badge and centred its larger semibold count over the lower-right corner of the Lookout icon. Settings previews show the same badge.

@@ -35,6 +35,23 @@ struct PopoverView: View {
         case editor, terminal, finder
     }
 
+    private enum ListEntry: Identifiable {
+        case group(RepositoryList.Group)
+        case repository(Repository)
+
+        enum ID: Hashable {
+            case group(String)
+            case repository(String)
+        }
+
+        var id: ID {
+            switch self {
+            case .group(let group): .group(group.id)
+            case .repository(let repository): .repository(repository.id)
+            }
+        }
+    }
+
     var body: some View {
         let list = RepositoryList(
             repositories: monitor.repositories, folders: monitor.folders, favourites: preferences.favourites,
@@ -194,27 +211,27 @@ struct PopoverView: View {
                     Button("Clear Search and Filters") { query = ""; filter = .all }.buttonStyle(.link)
                 }
             } else {
-                let rows = list.groups.reduce(into: 0) {
-                    if preferences.isGroupExpanded($1.id) { $0 += $1.repositories.count }
+                // Keep each row in the same ForEach when its status moves it to another group.
+                let entries = list.groups.flatMap { group in
+                    [.group(group)] + (preferences.isGroupExpanded(group.id) ? group.repositories.map(ListEntry.repository) : [])
                 }
+                let rows = entries.count - list.groups.count
                 let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8))
                 ScrollViewReader { scroll in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
-                            ForEach(list.groups) { group in
-                                groupHeader(group)
-                                if preferences.isGroupExpanded(group.id) {
-                                    ForEach(group.repositories) { repository in
-                                        row(repository, favourite: list.favourites.contains(repository.id))
-                                            .id(repository.id)
-                                    }
+                            ForEach(entries) { entry in
+                                switch entry {
+                                case .group(let group): groupHeader(group)
+                                case .repository(let repository):
+                                    row(repository, favourite: list.favourites.contains(repository.id))
                                 }
                             }
                         }
                         .padding(.bottom, 8)
                     }
                     .onChange(of: focusedRepository) {
-                        if let focusedRepository { scroll.scrollTo(focusedRepository) }
+                        if let focusedRepository { scroll.scrollTo(ListEntry.ID.repository(focusedRepository)) }
                     }
                     .frame(height: height)
                 }

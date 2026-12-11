@@ -102,12 +102,6 @@ struct InspectorView: View {
     @ViewState<Int> private var reload = 0
     @ViewState<String?> private var feedback: String?
     @ViewState<String?> private var actionError: String?
-    @ViewState<ChangedCount?> private var inspectedCount: ChangedCount?
-
-    private struct ChangedCount {
-        let count: Int
-        let checkedAt: Date?
-    }
 
     private enum Section: String, CaseIterable, Identifiable {
         case changes = "Changes", history = "History", incoming = "Incoming", outgoing = "Outgoing", details = "Details"
@@ -143,9 +137,7 @@ struct InspectorView: View {
                         .id(kind)
                 } else {
                     InspectorChangesView(repository: repository, inspector: inspector, options: preferences.diffOptions,
-                                         reload: reload, copy: copy, open: openChangedFile, changedCount: {
-                                             inspectedCount = ChangedCount(count: $0, checkedAt: $1)
-                                         })
+                                         reload: reload, copy: copy, open: openChangedFile)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -190,7 +182,7 @@ struct InspectorView: View {
                         copyValue: repository.tree?.branch)
                 summary("Upstream", repository.upstreamLabel ?? "Unavailable", copyValue: repository.upstreamLabel)
                 summary("Working Tree", repository.tree.map(worktreeLabel) ?? "Unknown")
-                summary("Changed", changedCount.map(String.init) ?? "—")
+                summary("Changed", repository.tree.map { String($0.changed) } ?? "—")
                 summary("Incoming", comparisonCount(repository.remote.divergence?.behind))
                 summary("Outgoing", comparisonCount(repository.remote.divergence?.ahead))
                 summary("Comparison", repository.inspectorFreshness)
@@ -206,11 +198,6 @@ struct InspectorView: View {
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
-    }
-
-    private var changedCount: Int? {
-        if available, let inspectedCount, inspectedCount.checkedAt == repository.localCheckedAt { return inspectedCount.count }
-        return repository.tree?.changed
     }
 
     private func comparisonCount(_ count: Int?) -> String {
