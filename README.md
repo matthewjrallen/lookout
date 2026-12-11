@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.1.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.1.0). Version 0.2.0 is in development.
+> **Development status.** Version 0.2.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0). Version 0.2.1 is in development.
 
 ## Why Lookout?
 
@@ -70,12 +70,13 @@ Lookout recognises browser links for GitHub, GitLab and Bitbucket, including Git
 
 ### Preferred applications
 
-Open **Settings → Developer Tools** to choose an editor and terminal. Lookout detects installed apps using macOS, shows their icons and remembers your choices across launches and updates. Visual Studio Code is preferred when installed, and Apple Terminal is the default terminal. **Restore Defaults** resets both choices. These choices affect applications opened through Lookout.
+Open **Settings → Developer Tools** to choose an editor, terminal and browser. Lookout detects installed apps using macOS, shows their icons and remembers your choices across launches and updates. Visual Studio Code is preferred when installed, and Apple Terminal is the default terminal. **Restore Defaults** resets these choices. These choices affect applications opened through Lookout.
 
 | Type | Detected applications |
 | --- | --- |
 | Editors | Visual Studio Code, Visual Studio Code Insiders, Cursor, Zed, Sublime Text, Nova and Windsurf |
 | Terminals | Apple Terminal, iTerm2, Ghostty, Warp, Rex, Alacritty, Kitty and WezTerm |
+| Browsers | System Default, Safari, Google Chrome, Firefox and other installed HTTP and HTTPS handlers |
 
 Use **Other…** to find a compatible application in the macOS picker, including copies installed outside Applications. Custom editors must advertise folder support. Tabby can also be selected through **Other…**. Lookout explains when it has no verified way to start a custom terminal in a specific folder. An unavailable selection stays saved so it can recover if the app returns. Choose another app or restore defaults to resume launching immediately.
 
@@ -104,14 +105,24 @@ Use Tab to move between controls, arrow keys to navigate a focused file or commi
 
 Previews are limited to 512 KiB of Git diff output, 8,000 lines and 16 KiB per line. Untracked previews are available for regular UTF-8 text files up to 128 KiB. Use the editor for larger previews or other file types. The inspector identifies binary content and shallow history. Inspection keeps content local and leaves the working tree, index, branch history and Git configuration intact. Explicit refresh uses Lookout’s normal private fetch refs.
 
+## Enhancements and refinements in 0.2.1
+
+In **Settings → General → Menu bar**, preview and select Binoculars, Radar, Eye, Git Branch or Original Lookout. The icon changes immediately. The status symbol indicates monitoring, refresh, attention or unavailable information. The circular badge counts unique repositories needing attention. It disappears at zero and displays **99+** for higher counts, with the exact count in the tooltip and accessibility label. You can hide the badge in the same settings.
+
+Choose **Edit Project Websites…** from a repository’s menu in the popover or inspector. Save an optional **Development URL**, **Live URL** or both. Enter an HTTP or HTTPS address, including localhost and a custom port if needed. Clear a field and save to remove its link. Each worktree keeps its own settings. The globe opens a single configured site directly or presents a menu when both are set. The repository actions also let you copy each saved address.
+
+When you edit the links, Lookout can suggest the standard HTTPS address for a DDEV project. It reads the project name, domain suffix and HTTPS router port from supported DDEV project and global configuration. Review the suggestion before saving, or enter the address you use. A missing or unsupported configuration can leave the suggestion empty. Lookout leaves DDEV and containers in their current state.
+
+Choose **Preferred Browser** in Developer Tools. It applies to project websites and Git remote links opened from Lookout. **System Default** uses the browser configured in macOS. If a selected browser becomes unavailable, Lookout uses the system browser until the saved choice is available again or you select another. Use **Other…** to choose a compatible application.
+
 ## Installation
 
-1. Open [Lookout 0.1.0 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.1.0).
-2. Download `Lookout-0.1.0.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+1. Open [Lookout 0.2.0 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0).
+2. Download `Lookout-0.2.0.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
 4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
-The 0.1.0 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
+Ad-hoc signed previews may require first-launch approval in **System Settings → Privacy & Security**. See the release notes for the signing details of the build you install.
 
 ### System requirements
 
@@ -137,6 +148,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.0.2](#002--discovery-and-monitoring-reliability) | Discovery and monitoring reliability |
 | [0.1.0](#010--developer-workflow) | Developer workflow |
 | [0.2.0](#020--repository-inspector) | Repository inspector |
+| [0.2.1](#021--enhancements-and-refinements) | Enhancements and refinements |
 | [0.3.0](#030--git-quick-actions) | Git quick actions |
 | [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
 | [0.5.0](#050--branch-intelligence) | Branch intelligence |
@@ -209,6 +221,13 @@ Provide more context without requiring a separate Git client.
 - [x] Copy file paths, commit hashes and branch names.
 - [ ] Clear error details and useful troubleshooting guidance.
 
+### 0.2.1 — Enhancements and refinements
+
+- [x] Offer native menu bar icon choices with previews, an attention badge and a distinct status symbol.
+- [x] Save and open independent development and live website URLs for each repository or worktree.
+- [x] Suggest DDEV development URLs from supported configuration.
+- [x] Open project sites and remote links in a preferred browser.
+
 ### 0.3.0 — Git quick actions
 
 Introduce explicit, user-initiated Git operations with conservative safeguards.
@@ -263,7 +282,7 @@ Make the interface adaptable to different workflows.
 
 - [ ] Custom repository names, icons and colours.
 - [ ] Custom groups and tags.
-- [ ] Alternative menu bar icon styles and optional attention counts.
+- [x] Alternative menu bar icon styles and optional attention counts. Delivered in 0.2.1.
 - [ ] Accessible status colours and appearance themes inspired by Dockyard.
 - [ ] Per-repository monitoring intervals.
 - [ ] Compact and expanded display modes.

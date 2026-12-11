@@ -38,6 +38,7 @@ struct InspectorDetailsView: View {
     let reload: Int
     let copy: (String, String) -> Void
     let refresh: () -> Void
+    let openWebsite: (URL) -> Void
 
     @ViewState<InspectionDetails?> private var detail: InspectionDetails?
     @ViewState<String?> private var failure: String?
@@ -141,7 +142,8 @@ struct InspectorDetailsView: View {
                         if let url = remote.fetch.compactMap(\.webURL).first {
                             GridRow(alignment: .top) {
                                 Text("Repository Web URL").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                                Link(url.absoluteString, destination: url)
+                                Button(url.absoluteString) { openWebsite(url) }
+                                    .buttonStyle(.link)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contextMenu {
                                         Button("Copy Repository Web URL") { copy(url.absoluteString, "Repository web URL copied") }

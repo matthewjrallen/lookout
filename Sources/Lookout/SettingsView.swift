@@ -33,6 +33,7 @@ struct SettingsView: View {
     private var general: some View {
         Form {
             Section("Menu bar") {
+                MenuBarIconPicker(selection: $preferences.menuBarIcon, showsCount: preferences.showCount)
                 Toggle("Show repository attention count", isOn: $preferences.showCount)
                 Toggle("Focus search when opening Lookout", isOn: $preferences.focusSearch)
             }

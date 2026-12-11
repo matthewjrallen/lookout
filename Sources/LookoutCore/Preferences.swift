@@ -15,6 +15,7 @@ public final class Preferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(diffOptions), forKey: "inspectorDiffOptions") }
     }
     public var showCount: Bool { didSet { defaults.set(showCount, forKey: "showCount") } }
+    public var menuBarIcon: MenuBarIcon { didSet { defaults.set(menuBarIcon.rawValue, forKey: "menuBarIcon") } }
     public var includesPreReleases: Bool { didSet { defaults.set(includesPreReleases, forKey: "includesPreReleases") } }
     public var intervals: RefreshIntervals {
         didSet {
@@ -59,6 +60,23 @@ public final class Preferences {
     private var groupExpansion: [String: Bool] {
         didSet { defaults.set(groupExpansion, forKey: "repositoryGroupExpansion") }
     }
+    private var repositoryWebsites: [SavedRepositoryWebsites] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryWebsites), forKey: "repositoryWebsites") }
+    }
+
+    public func websites(for repository: Repository) -> RepositoryWebsites {
+        repositoryWebsites.first { $0.repository.matches(path: repository.path, identity: repository.identity) }?.websites
+            ?? RepositoryWebsites()
+    }
+
+    public func setWebsites(_ websites: RepositoryWebsites, for repository: Repository) {
+        repositoryWebsites.removeAll { $0.repository.matches(path: repository.path, identity: repository.identity) }
+        if websites.development != nil || websites.live != nil {
+            repositoryWebsites.append(SavedRepositoryWebsites(
+                repository: RepositoryPreference(path: repository.path, identity: repository.identity), websites: websites
+            ))
+        }
+    }
 
     public func setFavourite(_ repository: Repository, _ value: Bool) {
         favourites.removeAll { $0.matches(path: repository.path, identity: repository.identity) }
@@ -71,6 +89,10 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        menuBarIcon = defaults.string(forKey: "menuBarIcon").flatMap(MenuBarIcon.init(rawValue:)) ?? .binoculars
+        repositoryWebsites = defaults.data(forKey: "repositoryWebsites").flatMap {
+            try? PropertyListDecoder().decode([SavedRepositoryWebsites].self, from: $0)
+        } ?? []
         diffOptions = defaults.data(forKey: "inspectorDiffOptions").flatMap {
             try? PropertyListDecoder().decode(DiffOptions.self, from: $0)
         } ?? DiffOptions()
@@ -126,6 +148,7 @@ public final class Preferences {
 
     public func restoreGeneralDefaults() {
         showCount = true
+        menuBarIcon = .binoculars
         focusSearch = true
         intervals = .defaults
     }
@@ -149,22 +172,24 @@ public final class Preferences {
     }
 
     func updatePaths(_ identities: [String: String]) {
-        func updated(_ records: [RepositoryPreference]) -> [RepositoryPreference] {
-            records.map { item in
-                guard let identity = item.identity, let moved = identities[identity], moved != item.path else { return item }
-                return RepositoryPreference(path: moved, identity: identity)
-            }
+        func updated(_ item: RepositoryPreference) -> RepositoryPreference {
+            guard let identity = item.identity, let moved = identities[identity], moved != item.path else { return item }
+            return RepositoryPreference(path: moved, identity: identity)
         }
-        let movedExclusions = updated(excluded)
+        let movedExclusions = excluded.map(updated)
         let movedPauses = paused.map { item in
             var item = item
-            item.preference = updated([item.preference])[0]
+            item.preference = updated(item.preference)
             return item
         }
-        let movedFavourites = updated(favourites)
+        let movedFavourites = favourites.map(updated)
+        let movedWebsites = repositoryWebsites.map { item in
+            SavedRepositoryWebsites(repository: updated(item.repository), websites: item.websites)
+        }
         if favourites != movedFavourites { favourites = movedFavourites }
         if excluded != movedExclusions { excluded = movedExclusions }
         if paused != movedPauses { paused = movedPauses }
+        if repositoryWebsites != movedWebsites { repositoryWebsites = movedWebsites }
     }
 
     func savedFolders() -> [MonitoredFolder] {

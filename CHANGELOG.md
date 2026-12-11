@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Choose from five live menu bar icon previews. A circular repository attention badge and distinct status symbols improve readability.
+- Save, open and copy development and live website links for each repository or worktree from the popover and inspector.
+- Suggest a development address from supported DDEV project and global settings when editing links.
+- Choose a browser for project websites and Git remote links, with the system browser as the default and fallback.
+
 ## 0.2.0
 
 - Open a resizable inspector for a repository from its row, context menu, double-click or Command–I.

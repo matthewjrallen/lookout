@@ -38,9 +38,22 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         return window
     }
 
+    func editWebsites(for repository: Repository) {
+        let parent = present(repository)
+        guard parent.attachedSheet == nil else { return }
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sheet.contentViewController = NSHostingController(rootView: WebsiteEditor(
+            repository: repository, preferences: preferences, close: { [weak parent, weak sheet] in
+                if let sheet { parent?.endSheet(sheet) }
+            }
+        ))
+        parent.beginSheet(sheet)
+    }
+
     private func makeWindow(_ repository: Repository) -> NSWindow {
         let view = InspectorView(initial: repository, monitor: monitor, preferences: preferences,
-                                 applications: applications, inspector: inspector)
+                                 applications: applications, inspector: inspector,
+                                 editWebsites: { [weak self] in self?.editWebsites(for: $0) })
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
@@ -80,6 +93,7 @@ struct InspectorView: View {
     @Bindable var preferences: Preferences
     let applications: DeveloperApplications
     let inspector: RepositoryInspector
+    let editWebsites: (Repository) -> Void
 
     @ViewState<Section> private var section = .changes
     @ViewState<Int> private var reload = 0
@@ -116,7 +130,7 @@ struct InspectorView: View {
                 if section == .details {
                     InspectorDetailsView(repository: repository, monitor: monitor, preferences: preferences,
                                          inspector: inspector, available: available, reload: reload,
-                                         copy: copy, refresh: refresh)
+                                         copy: copy, refresh: refresh, openWebsite: openWebsite)
                 } else if !available {
                     ContentUnavailableView("Repository Unavailable", systemImage: "externaldrive.badge.exclamationmark",
                                            description: Text("Check Details for monitoring and recovery information."))
@@ -212,6 +226,7 @@ struct InspectorView: View {
             }
             .help("Open in Preferred Terminal").accessibilityLabel("Open in Preferred Terminal")
             .disabled(!available || applications.selected(.terminal) == nil)
+            websiteActions.quickAccess
             Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .help("Refresh Repository").accessibilityLabel("Refresh Repository")
                 .keyboardShortcut("r", modifiers: .command)
@@ -219,21 +234,32 @@ struct InspectorView: View {
                 Button("Open in Finder") { perform { try await applications.openInFinder(repositoryPath: repository.path) } }
                     .disabled(!available)
                 if let link = repository.preferredRemoteLink?.webURL {
-                    Button("Open Remote Repository") { NSWorkspace.shared.open(link) }
+                    Button("Open Remote Repository") { openWebsite(link) }
                 } else {
                     Menu("Open Remote Repository") {
                         ForEach(repository.remoteLinks.filter { $0.webURL != nil }) { remote in
-                            Button(remote.name) { if let link = remote.webURL { NSWorkspace.shared.open(link) } }
+                            Button(remote.name) { if let link = remote.webURL { openWebsite(link) } }
                         }
                     }
                     .disabled(!repository.remoteLinks.contains { $0.webURL != nil })
                 }
+                Divider()
+                websiteActions.menuItems
                 Divider()
                 Button("Copy Repository Path") { copy(repository.path, "Repository path copied") }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuIndicator(.hidden).fixedSize()
             .help("Repository Actions").accessibilityLabel("Repository Actions")
         }
+    }
+
+    private var websiteActions: WebsiteActions {
+        WebsiteActions(websites: preferences.websites(for: repository), open: openWebsite,
+                       copy: copy, edit: { editWebsites(repository) })
+    }
+
+    private func openWebsite(_ url: URL) {
+        perform { try await applications.openWebsite(url) }
     }
 
     private var diffSettings: some View {
