@@ -42,13 +42,15 @@ struct RepositoryStatusTests {
         let initial = try await waitFor {
             monitor.repositories.first { $0.name == "status-fixture" && $0.isSynchronized }
         }
+        let keyboard = PopoverKeyboard()
+        var keyboardSelection: String?
         let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 460, height: 500),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             PopoverView(monitor: monitor, updates: Updates(preferences: preferences), preferences: preferences,
-                        applications: applications, keyboard: PopoverKeyboard(), dismiss: {}, addFolder: {},
-                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { _ in })
+                        applications: applications, keyboard: keyboard, dismiss: {}, addFolder: {},
+                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { keyboardSelection = $0.name })
         })
         defer { window.close() }
         let inspectorWindow = inspector.present(initial)
@@ -62,6 +64,10 @@ struct RepositoryStatusTests {
         let inspectorView = try #require(inspectorWindow.contentView)
         _ = try await waitForText(in: popoverView) { $0.contains("Clean and synchronised") }
 
+        keyboard.keys.send(.next)
+        keyboard.keys.send(.inspect)
+        #expect(keyboardSelection == "status-fixture")
+
         for file in tracked { try write(file, in: repo) }
         try write("new.txt", in: repo)
         _ = try await waitFor { monitor.summary.attention == 2 ? true : nil }
@@ -70,6 +76,9 @@ struct RepositoryStatusTests {
                 && $0.contains("5 unstaged") && $0.contains("1 untracked")
         }
         #expect(!dirty.contains("Clean and synchronised"))
+        keyboard.keys.send(.inspect)
+        #expect(keyboardSelection == "status-fixture")
+        try LookoutNativeCapture.write(window, named: "corrected-status")
         _ = try await waitForText(in: inspectorView) {
             $0.range(of: #"Unstaged[^\n]*5"#, options: .regularExpression) != nil
                 && $0.range(of: #"Untracked[^\n]*1"#, options: .regularExpression) != nil

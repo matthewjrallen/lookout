@@ -10,6 +10,9 @@ struct SettingsView: View {
     let login: LoginRegistration
     let applications: DeveloperApplications
     let addFolder: () -> Void
+    var gitOperations: GitOperationQueue? = nil
+    var showGitHistory: () -> Void = {}
+    @ViewState<Bool> private var clearGitHistory = false
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
 
@@ -23,6 +26,9 @@ struct SettingsView: View {
                 .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }
             DeveloperToolsSettings(applications: applications)
                 .tabItem { Label("Developer Tools", systemImage: "hammer") }
+            if let gitOperations {
+                gitSettings(gitOperations).tabItem { Label("Git Operations", systemImage: "arrow.left.arrow.right") }
+            }
             repositorySettings.tabItem { Label("Repository List", systemImage: "list.bullet") }
             shortcutSettings.tabItem { Label("Keyboard Shortcuts", systemImage: "keyboard") }
             updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
@@ -63,6 +69,38 @@ struct SettingsView: View {
             Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
         }
         .formStyle(.grouped)
+    }
+
+    private func gitSettings(_ operations: GitOperationQueue) -> some View {
+        Form {
+            Section("Quick Actions") {
+                Toggle("Show bulk Git actions in the popover", isOn: $preferences.gitOperations.showsBulkActions)
+                Toggle("Show pull and push shortcuts on repository rows", isOn: $preferences.gitOperations.showsContextualActions)
+                Toggle("Confirm again before pushing to a default branch", isOn: $preferences.gitOperations.confirmsDefaultBranch)
+                    .help("Also applies to branches named main and master.")
+                Picker("Concurrent fetches", selection: $preferences.gitOperations.maximumConcurrentFetches) {
+                    Text("One").tag(1)
+                    Text("Two").tag(2)
+                }
+                Text("Lookout runs pulls and pushes one at a time. Every pull and push requires approval.")
+                    .foregroundStyle(.secondary)
+            }
+            Section("Local Operation History") {
+                Picker("Keep history for", selection: $preferences.gitOperations.historyDays) {
+                    ForEach([7, 30, 90], id: \.self) { days in Text("\(days) days").tag(days) }
+                }
+                .onChange(of: preferences.gitOperations.historyDays) { operations.pruneHistory() }
+                HStack {
+                    Button("Open Operation History", action: showGitHistory)
+                    Button("Clear History…") { clearGitHistory = true }.disabled(operations.history.isEmpty)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .alert("Clear Git Operation History?", isPresented: $clearGitHistory) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear History", role: .destructive, action: operations.clearHistory)
+        }
     }
 
     private var repositorySettings: some View {

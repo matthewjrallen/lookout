@@ -28,6 +28,9 @@ public final class Monitor {
     private var queuedRemotePaths: Set<String> = []
     private var resumed: Set<String> = []
     private var revisions: [String: Int] = [:]
+    private var operationDirectories: Set<String> = []
+    private var operationPaths: Set<String> = []
+    private var operationRevisions: [String: Int] = [:]
     private var batch: RemoteFetchBatch?
     private var eventTimer: Task<Void, Never>?
     private var bufferedEvents: [FilesystemEvent] = []
@@ -65,7 +68,7 @@ public final class Monitor {
     public var summary: RepositorySummary { RepositorySummary(repositories) }
     public var lastChecked: Date? {
         repositories.lazy.compactMap { status in
-            [status.localCheckedAt, status.remote.checkedAt].compactMap { $0 }.max()
+            [status.localCheckedAt, status.remote.checkedAt, status.lastExplicitFetch].compactMap { $0 }.max()
         }.max()
     }
 
@@ -82,6 +85,52 @@ public final class Monitor {
         readyChecks.insert(current.path)
         resumed.insert(current.path)
         enqueue([])
+    }
+
+    func operationRepository(_ target: GitOperationTarget) -> Repository? {
+        guard let repository = items[target.path], !repository.isPaused, !repository.isUnavailable,
+              repository.identity == nil || repository.identity == target.identity else { return nil }
+        return repository
+    }
+
+    private func operationIsActive(_ repository: Repository) -> Bool {
+        operationPaths.contains(repository.path) ||
+            repository.layout.map { operationDirectories.contains($0.commonDirectory) } == true
+    }
+
+    func beginOperation(_ target: GitOperationTarget) {
+        operationDirectories.insert(target.layout.commonDirectory)
+        operationPaths.insert(target.path)
+        for repository in repositories where operationIsActive(repository) {
+            operationRevisions[repository.path, default: 0] += 1
+        }
+    }
+
+    func finishOperation(_ target: GitOperationTarget, result: GitOperationResult,
+                         service: GitOperationService) async -> Repository? {
+        let affected = repositories.filter {
+            !$0.isUnavailable && !$0.isPaused &&
+                ($0.path == target.path || $0.layout?.commonDirectory == target.layout.commonDirectory)
+        }
+        for repository in affected {
+            let updated = await service.reconcile(repository, observation: result.observation)
+            guard let item = items[updated.path], !item.isPaused, !item.isUnavailable, item.identity == updated.identity,
+                  let index = repositories.firstIndex(where: { $0.path == updated.path }) else { continue }
+            items[updated.path] = updated
+            repositories[index] = updated
+            revisions[updated.path, default: 0] += 1
+        }
+        operationDirectories.remove(target.layout.commonDirectory)
+        operationPaths.remove(target.path)
+        updateWatches()
+        return operationRepository(target)
+    }
+
+    func refreshAfterOperation(_ target: GitOperationTarget) {
+        guard let current = operationRepository(target) else { return }
+        readyChecks.insert(current.path)
+        resumed.insert(current.path)
+        enqueue([], retainIfBusy: true)
     }
 
     public func scan() { enqueue(.discovery, retainIfBusy: true) }
@@ -317,6 +366,7 @@ public final class Monitor {
                 repository.localStatusFingerprint = snapshot.localStatusFingerprint
                 repository.lastActivity = snapshot.lastActivity
                 repository.lastCommit = snapshot.lastCommit
+                repository.lastExplicitFetch = snapshot.lastExplicitFetch
                 if snapshot.path == path { repository.layout = snapshot.layout }
             }
             repository.identity = identity
@@ -326,6 +376,7 @@ public final class Monitor {
         }
         items = next
         revisions = revisions.filter { next[$0.key] != nil }
+        operationRevisions = operationRevisions.filter { next[$0.key] != nil || operationPaths.contains($0.key) }
         repositories = items.values.sorted {
             if $0.name.localizedStandardCompare($1.name) == .orderedSame { return $0.path < $1.path }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -337,8 +388,9 @@ public final class Monitor {
         gitAvailable = checker.isGitAvailable
         let checker = self.checker
         let snapshot = repositories
-        var remaining = snapshot.lazy.filter {
-            !$0.isPaused && !$0.isUnavailable && (selected?.contains($0.path) ?? true)
+        let operationVersions = operationRevisions
+        var remaining = snapshot.filter {
+            !$0.isPaused && !$0.isUnavailable && !operationIsActive($0) && (selected?.contains($0.path) ?? true)
         }.makeIterator()
         let positions = Dictionary(uniqueKeysWithValues: repositories.enumerated().map { ($0.element.id, $0.offset) })
         await withTaskGroup(of: Repository.self) { group in
@@ -351,7 +403,8 @@ public final class Monitor {
                     group.cancelAll()
                     break
                 }
-                if let index = positions[result.id] {
+                if let index = positions[result.id], operationVersions[result.path] == operationRevisions[result.path],
+                   !operationIsActive(result) {
                     // A fetch may have completed while this local snapshot was being read.
                     var result = result
                     if let current = items[result.path], current.remote.upstream == result.remote.upstream,
@@ -381,7 +434,7 @@ public final class Monitor {
             return
         }
         let eligible = repositories.filter {
-            !$0.isPaused && !$0.isUnavailable && $0.remote.upstream?.remote != nil
+            !$0.isPaused && !$0.isUnavailable && !operationIsActive($0) && $0.remote.upstream?.remote != nil
                 && $0.remote.upstream?.remote != "." && (paths?.contains($0.path) ?? true)
         }
         guard !eligible.isEmpty else {
@@ -392,6 +445,7 @@ public final class Monitor {
         let batch = RemoteFetchBatch()
         self.batch = batch
         let version = revision
+        let operationVersions = operationRevisions
         remoteWork = Task {
             var remaining = eligible.makeIterator()
             await withTaskGroup(of: (String, RemoteObservation?).self) { group in
@@ -404,7 +458,10 @@ public final class Monitor {
                         group.cancelAll()
                         break
                     }
-                    if let observation { await apply(observation, path: path, version: version, checker: checker) }
+                    if let observation {
+                        await apply(observation, path: path, version: version, operationVersion: operationVersions[path],
+                                    checker: checker)
+                    }
                     if let repository = remaining.next() {
                         group.addTask { (repository.path, await checker.observeRemote(repository, force: force, batch: batch)) }
                     }
@@ -424,14 +481,15 @@ public final class Monitor {
         }
     }
 
-    private func apply(_ observation: RemoteObservation, path: String, version: Int,
+    private func apply(_ observation: RemoteObservation, path: String, version: Int, operationVersion: Int?,
                        checker: any IndependentRemoteChecking) async {
         // Retry the comparison against a newer local snapshot if an event arrived during the comparison.
         for _ in 0..<3 {
-            guard version == revision, let sample = items[path], !sample.isPaused, !sample.isUnavailable else { return }
+            guard version == revision, operationVersion == operationRevisions[path], let sample = items[path],
+                  !sample.isPaused, !sample.isUnavailable, !operationIsActive(sample) else { return }
             let generation = revisions[path]
             guard let remote = await checker.applyRemote(observation, to: sample) else { return }
-            guard version == revision else { return }
+            guard version == revision, operationVersion == operationRevisions[path] else { return }
             guard generation == revisions[path], let index = repositories.firstIndex(where: { $0.path == path }) else { continue }
             var result = sample
             result.remote = remote

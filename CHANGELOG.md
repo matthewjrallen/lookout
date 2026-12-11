@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.0
+
+- Added Git quick actions in the popover and Repository Inspector, including Fetch All and selectable previews for Pull All and Push All.
+- Pull fast-forwards the confirmed branch with a clean working tree. Push sends only approved commits to the named branch. Preview and execution both check the repository and upstream.
+- Added shared progress, queued cancellation, per-repository results and a bounded local history with sanitised diagnostics.
+- Shared Git metadata coordinates background fetches and user operations. Status and attention counts refresh automatically afterwards.
 - Fixed stale status rows when repositories move between groups in the menu bar dropdown. The dropdown and Repository Inspector now show the same monitored changed-file total.
 
 ## 0.2.7

@@ -16,6 +16,9 @@ struct PopoverView: View {
     let about: () -> Void
     let editWebsites: (Repository) -> Void
     let inspect: (Repository) -> Void
+    var gitOperations: GitOperationQueue? = nil
+    var performGitAction: (GitAction, Repository?) -> Void = { _, _ in }
+    var showGitOperations: (Bool) -> Void = { _ in }
 
     @Environment(\.themePalette) private var palette
     @ViewState<String> private var query = ""
@@ -62,6 +65,7 @@ struct PopoverView: View {
         return VStack(spacing: 0) {
             header.padding(.horizontal, 17).padding(.vertical, 14)
             ThemeDivider()
+            if let gitOperations { gitToolbar(gitOperations) }
             if monitor.repositories.isEmpty && (monitor.gitAvailable || monitor.folders.isEmpty) {
                 placeholder
             } else {
@@ -140,6 +144,43 @@ struct PopoverView: View {
             .accessibilityLabel("Lookout Settings")
         }
         .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private func gitToolbar(_ operations: GitOperationQueue) -> some View {
+        HStack(spacing: 12) {
+            if preferences.gitOperations.showsBulkActions && !monitor.repositories.isEmpty {
+                ForEach(GitAction.allCases) { action in
+                    Button { performGitAction(action, nil) } label: {
+                        Label(action.rawValue + " All", systemImage: action.symbol)
+                            .foregroundStyle(action == .fetch ? palette.primaryText : action.tint)
+                    }.disabled(operations.isBusy || !monitor.gitAvailable)
+                }
+            }
+            Spacer()
+            if let batch = operations.batch, batch.isRunning {
+                Button { showGitOperations(false) } label: {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small)
+                        Text("\(batch.finishedCount)/\(batch.entries.count)")
+                    }
+                }
+                .accessibilityLabel("\(batch.title), \(batch.finishedCount) of \(batch.entries.count) completed")
+                .help("Show Git operation progress")
+            } else if operations.preview != nil {
+                Button("Review Operation") { showGitOperations(false) }
+            }
+            Menu {
+                Button("Git Operation History") { showGitOperations(true) }
+                if operations.batch != nil { Button("Latest Git Operation") { showGitOperations(false) } }
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Git operation history").accessibilityLabel("Git operation history")
+        }
+        .buttonStyle(.borderless).font(.caption.weight(.medium))
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        ThemeDivider()
     }
 
     private func controls(_ list: RepositoryList) -> some View {
@@ -290,6 +331,14 @@ struct PopoverView: View {
             .accessibilityLabel("Inspect \(repository.name)")
             applicationAction(.editor, repository: repository, iconOnly: true)
             websiteActions(repository).quickAccess
+            if let gitOperations, preferences.gitOperations.showsContextualActions,
+               let counts = repository.remote.divergence, !counts.isDiverged, !repository.isPaused, !repository.isUnavailable {
+                if counts.behind > 0, repository.tree?.isClean == true {
+                    contextualAction(.pull, repository: repository, busy: gitOperations.isBusy)
+                } else if counts.ahead > 0 {
+                    contextualAction(.push, repository: repository, busy: gitOperations.isBusy)
+                }
+            }
             Menu {
                 repositoryActions(repository, favourite: favourite)
             } label: {
@@ -303,6 +352,15 @@ struct PopoverView: View {
         .modifier(ThemeRowBackground(selected: focusedRepository == repository.id,
                                      base: palette.isNative ? Color.secondary.opacity(0.075) : palette.card))
         .contextMenu { repositoryActions(repository, favourite: favourite) }
+    }
+
+    private func contextualAction(_ action: GitAction, repository: Repository, busy: Bool) -> some View {
+        Button { performGitAction(action, repository) } label: {
+            Image(systemName: action.symbol).foregroundStyle(action.tint)
+        }
+        .buttonStyle(.borderless).disabled(busy)
+        .help(action.rawValue + " commits")
+        .accessibilityLabel(action.rawValue + " commits in " + repository.name)
     }
 
     private func applicationAction(_ kind: DeveloperApplicationKind, repository: Repository, iconOnly: Bool = false) -> some View {
@@ -324,6 +382,10 @@ struct PopoverView: View {
 
     @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool) -> some View {
         Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
+        if let gitOperations {
+            Divider()
+            GitRepositoryActions(repository: repository, isBusy: gitOperations.isBusy) { performGitAction($0, $1) }
+        }
         Divider()
         applicationAction(.editor, repository: repository)
         Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }

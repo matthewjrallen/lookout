@@ -14,18 +14,18 @@ public extension RepositoryChecking {
 }
 
 public actor RemoteFetchBatch {
-    private var operations: [String: Task<Result<String, CheckIssue>, Never>] = [:]
-    private var tails: [String: Task<Result<String, CheckIssue>, Never>] = [:]
+    private var operations: [String: Task<Result<String, CheckIssue>?, Never>] = [:]
+    private var tails: [String: Task<Result<String, CheckIssue>?, Never>] = [:]
     private var cancelled = false
 
-    func commit(for key: String, in directory: String, operation: @escaping @Sendable () async -> Result<String, CheckIssue>) async
-        -> Result<String, CheckIssue> {
+    func commit(for key: String, in directory: String, operation: @escaping @Sendable () async -> Result<String, CheckIssue>?) async
+        -> Result<String, CheckIssue>? {
         if let pending = operations[key] { return await pending.value }
-        guard !cancelled, !Task.isCancelled else { return .failure(.remoteUnavailable) }
+        guard !cancelled, !Task.isCancelled else { return nil }
         let predecessor = tails[directory]
-        let pending = Task {
+        let pending = Task<Result<String, CheckIssue>?, Never> {
             if let predecessor { _ = await predecessor.value }
-            guard !Task.isCancelled else { return Result<String, CheckIssue>.failure(.remoteUnavailable) }
+            guard !Task.isCancelled else { return nil }
             return await operation()
         }
         operations[key] = pending
@@ -52,9 +52,11 @@ struct RemoteObservation: Sendable {
 }
 
 public struct GitClient: IndependentRemoteChecking {
-    private let executable: String?
+    let executable: String?
     private let localTimeout: TimeInterval
     private let remoteTimeout: TimeInterval
+    let operationLocks = GitOperationLocks()
+    private let networkSlots = GitProcessSlots()
 
     public init(executable: String? = nil, localTimeout: TimeInterval = 15, remoteTimeout: TimeInterval = 45) {
         self.executable = executable ?? Self.installedGit()
@@ -190,9 +192,14 @@ public struct GitClient: IndependentRemoteChecking {
         let commonDirectory = repository.layout?.commonDirectory ?? path
         let key = [commonDirectory, upstream.remote, upstream.source, upstream.urlFingerprint ?? ""].joined(separator: "\0")
         let result = await batch.commit(for: key, in: commonDirectory) {
-            await fetchRemote(executable, path, upstream)
+            guard await operationLocks.tryAcquireBackground(commonDirectory) else {
+                return nil
+            }
+            let result = await fetchRemote(executable, path, upstream)
+            await operationLocks.release(commonDirectory)
+            return result
         }
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, let result else { return nil }
         return RemoteObservation(upstream: upstream, trackingAtStart: repository.remote.trackingCommit,
                                  checkedAt: Date(), result: result)
     }
@@ -228,7 +235,7 @@ public struct GitClient: IndependentRemoteChecking {
         return remote
     }
 
-    private func resolveLayout(_ executable: String, _ path: String) async -> GitLayout? {
+    func resolveLayout(_ executable: String, _ path: String) async -> GitLayout? {
         let arguments = ["--show-toplevel", "--absolute-git-dir", "--git-common-dir"]
         let prefix = ["rev-parse", "--path-format=absolute"]
         func canonical(_ bytes: some Collection<UInt8>) -> String {
@@ -338,13 +345,13 @@ public struct GitClient: IndependentRemoteChecking {
         return .success(commit)
     }
 
-    private func resolveCommit(_ executable: String, _ path: String, _ reference: String) async -> String? {
+    func resolveCommit(_ executable: String, _ path: String, _ reference: String) async -> String? {
         let result = await run(executable, path, ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(reference)^{commit}"])
         guard result.code == 0 else { return nil }
         return String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .newlines)
     }
 
-    private func compare(_ executable: String, _ path: String, _ head: String, _ commit: String) async -> Divergence? {
+    func compare(_ executable: String, _ path: String, _ head: String, _ commit: String) async -> Divergence? {
         let result = await run(executable, path, ["rev-list", "--left-right", "--count", "\(head)...\(commit)", "--"])
         let counts = String(decoding: result.output, as: UTF8.self).split(whereSeparator: \.isWhitespace)
         guard result.code == 0, counts.count == 2,
@@ -353,7 +360,7 @@ public struct GitClient: IndependentRemoteChecking {
         return Divergence(ahead: ahead, behind: behind)
     }
 
-    private func classify(_ result: CommandResult) -> CheckIssue {
+    func classify(_ result: CommandResult) -> CheckIssue {
         if result.expired { return .timedOut }
         let message = String(decoding: result.error, as: UTF8.self).lowercased()
         if ["authentication failed", "permission denied", "could not read username",
@@ -381,7 +388,7 @@ public struct GitClient: IndependentRemoteChecking {
                          inspection: true, literalPaths: paths, outputLimit: limit)
     }
 
-    private func run(
+    func run(
         _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false,
         inspection: Bool = false, literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024
     ) async -> CommandResult {
@@ -408,11 +415,17 @@ public struct GitClient: IndependentRemoteChecking {
                 environment: environment, timeout: localTimeout)
             if command.code == 1 { environment["GIT_SSH_COMMAND"] = "/usr/bin/ssh -o BatchMode=yes" }
         }
-        return await ProcessRunner.run(
+        if network {
+            do { try await networkSlots.acquire() }
+            catch { return CommandResult(code: -1, output: Data(), error: Data(), expired: false) }
+        }
+        let result = await ProcessRunner.run(
             executable, ["--no-optional-locks", "--no-pager", "-C", path] + arguments,
             environment: environment, timeout: network ? remoteTimeout : localTimeout,
             literalPaths: literalPaths, outputLimit: outputLimit
         )
+        if network { await networkSlots.release() }
+        return result
     }
 
     private static func installedGit() -> String? {

@@ -20,7 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = Preferences(
         previewDefault: Bundle.main.object(forInfoDictionaryKey: "LookoutDefaultPreRelease") as? Bool ?? true
     )
-    private lazy var monitor = Monitor(preferences: preferences)
+    private let git = GitClient()
+    private lazy var monitor = Monitor(preferences: preferences, checker: git)
+    private lazy var gitOperations = GitOperationQueue(monitor: monitor, service: GitOperationService(git: git),
+                                                       preferences: preferences)
+    private let gitWindow = GitOperationsWindow()
     private lazy var updates = Updates(preferences: preferences)
     private let login = LoginRegistration()
     private let applications = DeveloperApplications()
@@ -32,7 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarArtwork: MenuBarArtwork?
     private var settingsWindow: NSWindow?
     private var aboutWindow: NSWindow?
-    private lazy var inspectors = InspectorWindows(monitor: monitor, preferences: preferences, applications: applications)
+    private lazy var inspectors = InspectorWindows(
+        monitor: monitor, preferences: preferences, applications: applications, inspector: RepositoryInspector(git: git),
+        gitOperations: gitOperations, performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
+        showGitHistory: { [weak self] in self?.showGitOperations(.history) }
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installApplicationMenu()
@@ -55,7 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 inspect: { [weak self] repository in
                     self?.popover.close()
                     self?.inspectors.present(repository)
-                }
+                },
+                gitOperations: gitOperations,
+                performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
+                showGitOperations: { [weak self] history in self?.showGitOperations(history ? .history : .activity) }
             )
         })
         updates.bringForward = { [weak self] in
@@ -122,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let statusItem, let button = statusItem.button else { return }
         let count = monitor.summary.attention
         let refreshing = monitor.isRefreshing
+        let operation = gitOperations.batch
         let hasUnknown = !monitor.gitAvailable || monitor.folders.contains {
             $0.availability == .unavailable || $0.availability == .partial
         } || monitor.repositories.contains {
@@ -141,7 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarArtwork = artwork
         }
         let description: String
-        if refreshing {
+        if let operation, operation.isRunning {
+            let progress = "\(operation.title), \(operation.finishedCount) of \(operation.entries.count) completed"
+            description = count > 0 ? progress + ". " + presentation.countDescription : progress
+        } else if refreshing {
             description = count > 0 ? "Refreshing repositories. " + presentation.countDescription : "Refreshing repositories"
         } else if count > 0 {
             description = presentation.countDescription
@@ -216,10 +231,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
                 preferences: preferences, monitor: monitor, updates: updates, login: login, applications: applications,
-                addFolder: { [weak self] in self?.selectFolders() }
+                addFolder: { [weak self] in self?.selectFolders() },
+                gitOperations: gitOperations, showGitHistory: { [weak self] in self?.showGitOperations(.history) }
             ))
         }
         present(settingsWindow)
+    }
+
+    private func requestGitAction(_ action: GitAction, repository: Repository?) {
+        gitOperations.request(action, repository: repository)
+        showGitOperations(.activity)
+    }
+
+    private func showGitOperations(_ page: GitOperationsWindow.Page) {
+        popover.close()
+        gitWindow.present(page, operations: gitOperations, preferences: preferences, monitor: monitor) {
+            [weak self] repository, action, target in
+            self?.inspectors.present(repository, action: action, target: target)
+        }
     }
 
     @objc private func openAbout() {

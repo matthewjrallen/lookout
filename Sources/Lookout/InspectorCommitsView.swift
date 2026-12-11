@@ -8,6 +8,9 @@ struct InspectorCommitsView: View {
     let options: DiffOptions
     let reload: Int
     let copy: (String, String) -> Void
+    var confirmedRange: InspectionRange? = nil
+    var action: (() -> Void)? = nil
+    var actionDisabled = false
 
     @Environment(\.themePalette) private var palette
     @ViewState<[InspectedCommit]> private var commits = []
@@ -24,10 +27,20 @@ struct InspectorCommitsView: View {
     }
 
     var body: some View {
-        let key = ListKey(range: InspectionRange(kind, repository: repository), reload: reload)
+        let key = ListKey(range: confirmedRange ?? InspectionRange(kind, repository: repository), reload: reload)
         VStack(spacing: 0) {
             if kind != .history {
-                comparisonStatus(key.range)
+                HStack {
+                    comparisonStatus(key.range)
+                    if let action {
+                        let gitAction: GitAction = kind == .incoming ? .pull : .push
+                        Button(action: action) {
+                            Label(kind == .incoming ? "Pull Incoming Commits" : "Push Outgoing Commits",
+                                  systemImage: gitAction.symbol)
+                        }
+                        .tint(gitAction.tint).disabled(actionDisabled).padding(.trailing, 10)
+                    }
+                }
                 ThemeDivider()
             }
             if isShallow {
@@ -88,28 +101,30 @@ struct InspectorCommitsView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(range.count.map {
-                    repository.inspectorFreshness == "Local refs only"
+                    confirmedRange == nil && repository.inspectorFreshness == "Local refs only"
                         ? "\($0) \(kind.rawValue.lowercased()) in local refs" : "\($0) \(kind.rawValue.lowercased())"
                 } ?? "\(kind.rawValue) count unavailable")
                     .font(.headline)
                 Text(repository.upstreamLabel ?? "No upstream branch").foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                Text(repository.inspectorFreshness).font(.callout.weight(.medium))
+                Text(confirmedRange == nil ? repository.inspectorFreshness : "Operation preview")
+                    .font(.callout.weight(.medium))
             }
-            HStack {
-                if let checked = repository.remote.checkedAt {
-                    Text("Last successful remote check").foregroundStyle(.secondary)
-                    Text(checked.formatted(date: .abbreviated, time: .standard))
-                } else if repository.remote.upstream?.remote == "." {
-                    Text("This comparison uses a local branch.").foregroundStyle(.secondary)
-                } else {
-                    Text("No successful remote check recorded.").foregroundStyle(.secondary)
-                }
-                Spacer()
-                if repository.inspectorFreshness == "Stale" { Text("Showing previously available data.") }
-                if repository.inspectorFreshness == "Local refs only" { Text("Using the locally available tracking ref.") }
+            if confirmedRange == nil {
+                HStack {
+                    if let checked = repository.remote.checkedAt {
+                        Text("Last successful remote check").foregroundStyle(.secondary)
+                        Text(checked.formatted(date: .abbreviated, time: .standard))
+                    } else if repository.remote.upstream?.remote == "." {
+                        Text("This comparison uses a local branch.").foregroundStyle(.secondary)
+                    } else {
+                        Text("No successful remote check recorded.").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if repository.inspectorFreshness == "Stale" { Text("Showing previously available data.") }
+                    if repository.inspectorFreshness == "Local refs only" { Text("Using the locally available tracking ref.") }
+                }.font(.caption)
             }
-            .font(.caption)
         }
         .padding(10)
         .background(palette.usesNativeSurface ? .clear : palette.card)

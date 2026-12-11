@@ -54,7 +54,8 @@ Never commit or push changes directly to `main`. Never force-push `main`, delete
 ## Git monitoring and safety
 
 - Monitoring must preserve monitored repositories' working files, index, current branch and local branch history. Only intentional, documented Git metadata/reference updates needed for monitoring are allowed.
-- Never automatically commit, stage, push, pull, merge, rebase, stash, reset, discard changes or switch branches. User-initiated write features require explicit scope and safeguards; destructive operations are not part of normal monitoring.
+- Never automatically commit, stage, push, pull, merge, rebase, stash, reset, discard changes or switch branches. Background monitoring and its manual refresh button are read-only for working files, indexes and local branches.
+- Explicit Git quick actions can fetch to ordinary tracking refs. After the user reviews and confirms the target and commits, they can perform a fast-forward-only pull or a single-branch non-force push. Revalidate immediately before execution, preserve hook and transport safeguards, and reconcile status without retrying writes.
 - Use machine-readable Git output and handle arbitrary valid filenames, custom remotes, non-main branches, missing upstreams, detached HEAD and empty repositories.
 - Local checks must recalculate ahead/behind status against appropriate locally available upstream references, including after external pushes, and must not depend solely on cached remote comparison results. Preserve remote freshness separately; local success is not proof of a successful network fetch. Reconcile Lookout-specific fetch references with normal tracking references without replacing newer results with stale data.
 - Distinguish clean/synchronised, uncommitted, ahead, behind, diverged, unknown and stale states. Support overlapping statuses and count each affected repository only once in the overall attention count.

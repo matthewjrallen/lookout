@@ -37,6 +37,15 @@ public struct InspectionRange: Equatable, Sendable {
         case .outgoing: (start, exclude, count) = (head, upstream, repository.remote.divergence?.ahead)
         }
     }
+
+    public init(_ kind: Kind, target: GitOperationTarget) {
+        self.kind = kind
+        switch kind {
+        case .history: (start, exclude, count) = (target.head, nil, nil)
+        case .incoming: (start, exclude, count) = (target.comparison, target.head, target.divergence?.behind)
+        case .outgoing: (start, exclude, count) = (target.head, target.comparison, target.divergence?.ahead)
+        }
+    }
 }
 
 public struct InspectedCommit: Identifiable, Equatable, Sendable {
@@ -82,7 +91,7 @@ public struct RepositoryInspector: Sendable {
     static let diffLimit = 512 * 1024
     static let previewLimit = 128 * 1024
     private static let commandLimit = 2 * 1024 * 1024
-    private static let queue = InspectionQueue()
+    private static let queue = GitProcessSlots()
     private let git: GitClient
 
     public init(git: GitClient = GitClient()) { self.git = git }
@@ -376,36 +385,5 @@ public struct RepositoryInspector: Sendable {
         }
         if bytes.last != 10 { patch.append(Data("\\ No newline at end of file\n".utf8)) }
         return InspectionDiff(patch, preview: true)
-    }
-}
-
-private actor InspectionQueue {
-    private var available = 2
-    private var waiters: [(UUID, CheckedContinuation<Void, Error>)] = []
-
-    func acquire() async throws {
-        try Task.checkCancellation()
-        if available > 0 {
-            available -= 1
-            return
-        }
-        let id = UUID()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                waiters.append((id, continuation))
-            }
-        } onCancel: {
-            Task { await self.cancel(id) }
-        }
-    }
-
-    func release() {
-        if waiters.isEmpty { available += 1 }
-        else { waiters.removeFirst().1.resume() }
-    }
-
-    private func cancel(_ id: UUID) {
-        guard let index = waiters.firstIndex(where: { $0.0 == id }) else { return }
-        waiters.remove(at: index).1.resume(throwing: CancellationError())
     }
 }

@@ -19,19 +19,33 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     private let applications: DeveloperApplications
     private let inspector: RepositoryInspector
     private let frameName: String
+    private let gitOperations: GitOperationQueue?
+    private let performGitAction: (GitAction, Repository) -> Void
+    private let showGitHistory: () -> Void
+    private var navigation: [String: InspectorNavigation] = [:]
 
     init(monitor: Monitor, preferences: Preferences, applications: DeveloperApplications,
-         inspector: RepositoryInspector = RepositoryInspector(), frameName: String = "Repository Inspector") {
+         inspector: RepositoryInspector = RepositoryInspector(), frameName: String = "Repository Inspector",
+         gitOperations: GitOperationQueue? = nil, performGitAction: @escaping (GitAction, Repository) -> Void = { _, _ in },
+         showGitHistory: @escaping () -> Void = {}) {
         self.monitor = monitor
         self.preferences = preferences
         self.applications = applications
         self.inspector = inspector
         self.frameName = frameName
+        self.gitOperations = gitOperations
+        self.performGitAction = performGitAction
+        self.showGitHistory = showGitHistory
     }
 
     @discardableResult
-    func present(_ repository: Repository) -> NSWindow {
+    func present(_ repository: Repository, action: GitAction? = nil, target: GitOperationTarget? = nil) -> NSWindow {
         let window = windows[repository.path] ?? makeWindow(repository)
+        if let action, let target {
+            let kind: InspectionRange.Kind = action == .pull ? .incoming : .outgoing
+            navigation[repository.path]?.request = .init(kind: kind, range: InspectionRange(kind, target: target),
+                                                         previewID: gitOperations?.preview?.id)
+        }
         NSApp.activate()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -53,9 +67,12 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     }
 
     private func makeWindow(_ repository: Repository) -> NSWindow {
+        let navigation = InspectorNavigation()
+        self.navigation[repository.path] = navigation
         let view = InspectorView(initial: repository, monitor: monitor, preferences: preferences,
                                  applications: applications, inspector: inspector,
-                                 editWebsites: { [weak self] in self?.editWebsites(for: $0) })
+                                 editWebsites: { [weak self] in self?.editWebsites(for: $0) }, navigation: navigation,
+                                 gitOperations: gitOperations, performGitAction: performGitAction, showGitHistory: showGitHistory)
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
@@ -81,12 +98,23 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
               let key = windows.first(where: { $0.value === window })?.key else { return }
         saveFrame(notification)
         windows.removeValue(forKey: key)
+        navigation.removeValue(forKey: key)
         window.contentViewController = nil
     }
 
     private func saveFrame(_ notification: Notification) {
         (notification.object as? NSWindow)?.saveFrame(usingName: frameName)
     }
+}
+
+@MainActor @Observable
+final class InspectorNavigation {
+    struct Request: Equatable {
+        let kind: InspectionRange.Kind
+        let range: InspectionRange
+        let previewID: UUID?
+    }
+    var request: Request?
 }
 
 struct InspectorView: View {
@@ -96,6 +124,10 @@ struct InspectorView: View {
     let applications: DeveloperApplications
     let inspector: RepositoryInspector
     let editWebsites: (Repository) -> Void
+    let navigation: InspectorNavigation
+    let gitOperations: GitOperationQueue?
+    let performGitAction: (GitAction, Repository) -> Void
+    let showGitHistory: () -> Void
 
     @Environment(\.themePalette) private var palette
     @ViewState<Section> private var section = .changes
@@ -133,7 +165,12 @@ struct InspectorView: View {
                                            description: Text("Check Details for monitoring and recovery information."))
                 } else if let kind = section.range {
                     InspectorCommitsView(repository: repository, kind: kind, inspector: inspector,
-                                         options: preferences.diffOptions, reload: reload, copy: copy)
+                                         options: preferences.diffOptions, reload: reload, copy: copy,
+                                         confirmedRange: confirmedRange(kind),
+                                         action: gitOperations == nil || kind == .history ? nil : {
+                                            performGitAction(kind == .incoming ? .pull : .push, repository)
+                                         }, actionDisabled: gitOperations?.isBusy == true || repository.isPaused ||
+                                            repository.remote.divergence?.isDiverged == true)
                         .id(kind)
                 } else {
                     InspectorChangesView(repository: repository, inspector: inspector, options: preferences.diffOptions,
@@ -155,12 +192,23 @@ struct InspectorView: View {
         } message: {
             Text(actionError ?? "")
         }
+        .onChange(of: navigation.request, initial: true) {
+            if let kind = navigation.request?.kind, let selected = Section(rawValue: kind.rawValue) {
+                section = selected
+            }
+        }
         .task(id: feedback) {
             if feedback != nil {
                 try? await Task.sleep(for: .seconds(2))
                 if !Task.isCancelled { feedback = nil }
             }
         }
+    }
+
+    private func confirmedRange(_ kind: InspectionRange.Kind) -> InspectionRange? {
+        guard let request = navigation.request, request.kind == kind,
+              let previewID = request.previewID, gitOperations?.preview?.id == previewID else { return nil }
+        return request.range
     }
 
     private var header: some View {
@@ -218,6 +266,12 @@ struct InspectorView: View {
             .help("Open in Preferred Terminal").accessibilityLabel("Open in Preferred Terminal")
             .disabled(!available || applications.selected(.terminal) == nil)
             websiteActions.quickAccess
+            if let gitOperations {
+                ControlGroup {
+                    GitRepositoryActions(repository: repository, isBusy: gitOperations.isBusy, iconOnly: true,
+                                         run: performGitAction)
+                }.fixedSize()
+            }
             Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .help("Refresh Repository").accessibilityLabel("Refresh Repository")
                 .keyboardShortcut("r", modifiers: .command)
@@ -236,6 +290,7 @@ struct InspectorView: View {
                 }
                 Divider()
                 websiteActions.menuItems
+                if gitOperations != nil { Button("Git Operation History", action: showGitHistory) }
                 Divider()
                 Button("Copy Repository Path") { copy(repository.path, "Repository path copied") }
             } label: { Image(systemName: "ellipsis.circle") }
