@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- Moved the smaller attention badge onto the lower-right corner of the Lookout icon to reduce the width of the menu bar item when repositories need attention.
+- Removed the separate menu bar status symbol and applied the new layout to all five live previews in Settings.
+
 ## 0.2.5
 
 - Added Appearance Settings with system, light and dark modes and visual previews for Native and ten colour themes from Dockyard and Relay RSS.

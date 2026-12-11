@@ -3,21 +3,13 @@ import LookoutCore
 import SwiftUI
 
 struct MenuBarPresentation: Equatable {
-    enum Status: String, CaseIterable {
-        case current, attention, checking, unknown
-
-        var symbol: String {
-            switch self {
-            case .current: "checkmark.circle"
-            case .attention: "exclamationmark.circle.fill"
-            case .checking: "ellipsis.circle"
-            case .unknown: "questionmark.circle"
-            }
-        }
-    }
+    static let iconSize: CGFloat = 18
+    static let inset: CGFloat = 3
+    static let badgeOrigin: CGFloat = 15
+    static let badgeDiameter: CGFloat = 10
+    static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .bold)
 
     let icon: MenuBarIcon
-    let status: Status
     let count: Int
     let showsCount: Bool
 
@@ -26,7 +18,13 @@ struct MenuBarPresentation: Equatable {
         return count > 99 ? "99+" : String(count)
     }
 
-    var width: CGFloat { badge == nil ? 40 : 63 }
+    var badgeWidth: CGFloat {
+        guard let badge else { return 0 }
+        let textWidth = (badge as NSString).size(withAttributes: [.font: Self.badgeFont]).width
+        return max(Self.badgeDiameter, ceil(textWidth) + 3)
+    }
+
+    var width: CGFloat { max(Self.iconSize + Self.inset * 2, Self.badgeOrigin + badgeWidth + Self.inset) }
 
     var countDescription: String {
         "\(count) \(count == 1 ? "repository needs" : "repositories need") attention"
@@ -58,19 +56,21 @@ final class MenuBarArtwork: NSView {
         let start = bounds.midX - presentation.width / 2
         let centre = bounds.midY
         if let icon = iconImage() {
-            drawGlyph(icon, in: NSRect(x: start + 4, y: centre - 9, width: 18, height: 18))
-        }
-        if let status = symbol(presentation.status.symbol, size: 11) {
-            drawGlyph(status, in: NSRect(x: start + 25, y: centre - 5.5, width: 11, height: 11))
+            let size = MenuBarPresentation.iconSize
+            drawGlyph(icon, in: NSRect(x: start + MenuBarPresentation.inset, y: centre - size / 2,
+                                      width: size, height: size))
         }
         guard let badge = presentation.badge else { return }
-        let circle = NSRect(x: start + 39, y: centre - 10, width: 20, height: 20)
-        NSColor(srgbRed: 0.73, green: 0.09, blue: 0.19, alpha: 1).setFill()
-        NSBezierPath(ovalIn: circle).fill()
-        let font = NSFont.monospacedDigitSystemFont(ofSize: badge.count > 2 ? 9 : 12, weight: .heavy)
-        let count = NSAttributedString(string: badge, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let count = NSAttributedString(string: badge, attributes: [.font: MenuBarPresentation.badgeFont,
+                                                                  .foregroundColor: NSColor.white])
         let size = count.size()
-        count.draw(at: NSPoint(x: circle.midX - size.width / 2, y: circle.midY - size.height / 2))
+        // Keep the overlap fixed as the badge grows to accommodate more digits.
+        let diameter = MenuBarPresentation.badgeDiameter
+        let badgeFrame = NSRect(x: start + MenuBarPresentation.badgeOrigin, y: centre - diameter,
+                                width: presentation.badgeWidth, height: diameter)
+        NSColor(srgbRed: 0.73, green: 0.09, blue: 0.19, alpha: 1).setFill()
+        NSBezierPath(roundedRect: badgeFrame, xRadius: diameter / 2, yRadius: diameter / 2).fill()
+        count.draw(at: NSPoint(x: badgeFrame.midX - size.width / 2, y: badgeFrame.midY - size.height / 2))
     }
 
     func iconImage() -> NSImage? {
@@ -116,9 +116,9 @@ struct MenuBarIconPicker: View {
                     Button { selection = icon } label: {
                         VStack(spacing: 5) {
                             MenuBarPreview(presentation: MenuBarPresentation(
-                                icon: icon, status: .attention, count: 3, showsCount: showsCount
+                                icon: icon, count: 3, showsCount: showsCount
                             ))
-                            .frame(height: 28)
+                            .frame(height: 22)
                             .accessibilityHidden(true)
                             Text(icon.label).font(.caption)
                         }
