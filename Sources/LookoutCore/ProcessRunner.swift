@@ -7,17 +7,21 @@ struct CommandResult: Sendable {
     let output: Data
     let error: Data
     let expired: Bool
+    var truncated = false
 }
 
 enum ProcessRunner {
     static func run(
-        _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval
+        _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval,
+        literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024
     ) async -> CommandResult {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(returning: execute(executable, arguments, environment, timeout, cancelled))
+                    continuation.resume(returning: execute(
+                        executable, arguments, environment, timeout, cancelled, literalPaths, outputLimit
+                    ))
                 }
             }
         } onCancel: {
@@ -27,7 +31,7 @@ enum ProcessRunner {
 
     private static func execute(
         _ executable: String, _ arguments: [String], _ environment: [String: String], _ timeout: TimeInterval,
-        _ cancelled: OSAllocatedUnfairLock<Bool>
+        _ cancelled: OSAllocatedUnfairLock<Bool>, _ literalPaths: [Data], _ outputLimit: Int
     ) -> CommandResult {
         let failure = CommandResult(code: -1, output: Data(), error: Data(), expired: false)
         guard !cancelled.withLock({ $0 }) else { return failure }
@@ -53,7 +57,9 @@ enum ProcessRunner {
               fcntl(errorFD, F_SETFL, O_NONBLOCK) != -1
         else { return failure }
 
-        let argv = ([executable] + arguments).map { strdup($0) }
+        let argv = ([executable] + arguments).map { strdup($0) } + literalPaths.map { path in
+            (Array(path) + [0]).withUnsafeBytes { strdup($0.baseAddress!.assumingMemoryBound(to: CChar.self)) }
+        }
         let envp = environment.map { strdup("\($0.key)=\($0.value)") }
         defer { (argv + envp).forEach { free($0) } }
         var pid: pid_t = 0
@@ -88,16 +94,16 @@ enum ProcessRunner {
             for index in descriptors.indices where descriptors[index].revents != 0 {
                 let count = read(descriptors[index].fd, &scratch, scratch.count)
                 if count > 0 {
-                    // Status output is bounded. Never parse a truncated working-tree snapshot.
-                    let limit = index == 0 ? 64 * 1024 * 1024 : 128 * 1024
+                    let limit = index == 0 ? outputLimit : 128 * 1024
                     if buffers[index].count + count <= limit {
                         buffers[index].append(contentsOf: scratch.prefix(count))
                     } else if index == 0 {
+                        buffers[index].append(contentsOf: scratch.prefix(limit - buffers[index].count))
                         kill(-pid, SIGKILL)
                         if !childExited {
                             while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
                         }
-                        return failure
+                        return CommandResult(code: -1, output: buffers[0], error: Data(), expired: false, truncated: true)
                     }
                 } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
                     descriptors[index].fd = -1

@@ -14,6 +14,7 @@ struct PopoverView: View {
     let addFolder: () -> Void
     let settings: () -> Void
     let about: () -> Void
+    let inspect: (Repository) -> Void
 
     @ViewState<String> private var query = ""
     @ViewState<RepositoryFilter> private var filter: RepositoryFilter = .all
@@ -239,7 +240,14 @@ struct PopoverView: View {
         HStack(spacing: 4) {
             RepositoryRow(repository: repository, favourite: favourite)
                 .contentShape(Rectangle())
-                .onTapGesture { focusedRepository = repository.id }
+                .gesture(TapGesture(count: 2).onEnded { inspect(repository) }
+                    .exclusively(before: TapGesture().onEnded { focusedRepository = repository.id }))
+            Button { inspect(repository) } label: {
+                Image(systemName: "info.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Inspect Repository (⌘I)")
+            .accessibilityLabel("Inspect \(repository.name)")
             applicationAction(.editor, repository: repository, iconOnly: true)
             Menu {
                 repositoryActions(repository, favourite: favourite)
@@ -274,6 +282,8 @@ struct PopoverView: View {
     }
 
     @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool) -> some View {
+        Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
+        Divider()
         applicationAction(.editor, repository: repository)
         Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }
             .disabled(!canOpen(repository))
@@ -343,9 +353,7 @@ struct PopoverView: View {
     }
 
     private func copy(_ text: String, feedback message: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        if pasteboard.setString(text, forType: .string) { feedback = Feedback(message: message) }
+        if LookoutClipboard.copy(text) { feedback = Feedback(message: message) }
     }
 
     private func handle(_ key: PopoverKey, visible: [Repository]) {
@@ -360,6 +368,8 @@ struct PopoverView: View {
             open(key == .editor ? .editor : key == .finder ? .finder : .terminal, repository: visible[index])
         case .search:
             searchFocused = true
+        case .inspect:
+            if let index { inspect(visible[index]) }
         case .escape:
             if query.isEmpty { dismiss() }
             else { query = ""; searchFocused = true }

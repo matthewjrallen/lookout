@@ -7,12 +7,16 @@ extension KeyboardShortcuts.Name {
 }
 
 enum PopoverKey {
-    case previous, next, editor, finder, terminal, search, escape
+    case previous, next, editor, finder, terminal, inspect, search, escape
 
     init?(event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "l" {
             self = .search
+            return
+        }
+        if modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "i" {
+            self = .inspect
             return
         }
         switch (event.keyCode, modifiers) {

@@ -32,7 +32,7 @@ public struct Upstream: Codable, Equatable, Sendable {
 
 public enum CheckIssue: String, Error, Codable, Sendable {
     case gitUnavailable, folderUnavailable, localFailure, timedOut, authentication
-    case remoteUnavailable, noRemote, noUpstream, detached, unborn, upstreamUnavailable
+    case remoteUnavailable, noRemote, noUpstream, detached, unborn, upstreamUnavailable, dns, ssh, network
 
     public var label: String {
         switch self {
@@ -47,6 +47,9 @@ public enum CheckIssue: String, Error, Codable, Sendable {
         case .detached: "Detached HEAD"
         case .unborn: "Waiting for the first commit"
         case .upstreamUnavailable: "Upstream branch unavailable"
+        case .dns: "Remote hostname could not be resolved"
+        case .ssh: "SSH connection failed"
+        case .network: "Remote network connection failed"
         }
     }
 
@@ -62,10 +65,11 @@ public struct RemoteStatus: Codable, Equatable, Sendable {
     public var upstream: Upstream?
     public var divergence: Divergence?
     public var checkedAt: Date?
+    public internal(set) var attemptedAt: Date?
     public var issue: CheckIssue?
     var comparisonCommit: String?
     var trackingCommit: String?
-    var retryAfter: Date?
+    public internal(set) var retryAfter: Date?
     var failureCount = 0
     public internal(set) var comparisonIsLocal = false
 

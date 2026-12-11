@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var aboutWindow: NSWindow?
+    private lazy var inspectors = InspectorWindows(monitor: monitor, preferences: preferences, applications: applications)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installApplicationMenu()
@@ -45,7 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             monitor: monitor, updates: updates, preferences: preferences, applications: applications,
             keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
             settings: { [weak self] in self?.openSettings() },
-            about: { [weak self] in self?.openAbout() }
+            about: { [weak self] in self?.openAbout() },
+            inspect: { [weak self] repository in
+                self?.popover.close()
+                self?.inspectors.present(repository)
+            }
         ))
         updates.bringForward = { [weak self] in
             self?.popover.close()
@@ -82,6 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Lookout", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = menu
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        bar.addItem(editItem)
         let windowItem = NSMenuItem()
         bar.addItem(windowItem)
         let windowMenu = NSMenu(title: "Window")

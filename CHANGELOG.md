@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Open a resizable inspector for a repository from its row, context menu, double-click or Command–I.
+- Search staged, unstaged, untracked and conflicted files. View read-only unified diffs, copy paths or diff text, open files in the preferred editor and reveal them in Finder.
+- Page through commit history, inspect commit messages and first-parent merge diffs, and browse incoming and outgoing commits using the monitor’s effective upstream comparison.
+- See Git directories, sanitised fetch and push URLs, check times, remote freshness and copyable troubleshooting details.
+- Remember the inspector window frame and diff font size, wrapping, context and whitespace settings.
+
 ## 0.1.0
 
 - Open repositories in the preferred editor, Finder or a terminal at the working-tree root. Manage applications with icons, native discovery and an application picker in Developer Tools.

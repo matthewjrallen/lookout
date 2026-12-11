@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.0.2 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.2). Version 0.1.0 is in development.
+> **Development status.** Version 0.1.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.1.0). Version 0.2.0 is in development.
 
 ## Why Lookout?
 
@@ -91,14 +91,27 @@ Recent Activity uses observed changes in the working-tree status or branch, with
 
 Record **Toggle Lookout** in **Settings → Keyboard Shortcuts** to open or close Lookout from another app. It starts unassigned and supports Hyperkey combinations such as ⌃⌥⇧⌘L. Clear it from the same settings. In the popover, use ↑ and ↓ to select a repository, Return to open the editor, ⌘Return to open Finder, and ⌥Return to open the terminal. ⌘L focuses search. Esc clears search, then closes the popover when pressed again. Control automatic search focus in **Settings → General**.
 
+## Repository inspector in 0.2.0
+
+Click the information button in a repository row, choose **Inspect Repository** from its context menu, or double-click its name. With the row selected, Command–I opens the inspector and Return opens your editor. Lookout reuses the window for that repository, restores the inspector frame and continues monitoring in the background.
+
+- **Changes** separates staged, unstaged, untracked and conflicted files. A file can appear under both Staged and Unstaged. Search by name or relative path and use the section headers to collapse groups. Select a file for its unified diff. The file menu copies paths, opens an existing file in your preferred editor or reveals it in Finder.
+- **History** loads 50 commits at a time from HEAD. Select a commit to see its full message, author and committer, parents, changed files and diff. Merge diffs and changed files compare with the first parent.
+- **Incoming** and **Outgoing** use the upstream commit from the monitor, including updated local tracking refs after an external push. The sections show upstream, available counts and the last successful remote check. A cached comparison is labelled stale after a failed check. When only local refs are available, the counts describe those refs. Open either section offline. Click Refresh or press Command–R to request the existing monitoring refresh.
+- **Details** shows repository and Git directories, the monitored root, branch and HEAD, sanitised fetch and push addresses, monitoring intervals and recent check times. Diagnostics explains errors and offers a copy action for troubleshooting.
+
+Use Tab to move between controls, arrow keys to navigate a focused file or commit list, and Command–W to close the inspector. The Changes search field has Command–F. Copy selected text with Command–C and use the menus to copy full values. **Diff Settings** saves font size, wrapping, context and whitespace settings. Git counts are independent of these preferences.
+
+Previews are limited to 512 KiB of Git diff output, 8,000 lines and 16 KiB per line. Untracked previews are available for regular UTF-8 text files up to 128 KiB. Use the editor for larger previews or other file types. The inspector identifies binary content and shallow history. Inspection keeps content local and leaves the working tree, index, branch history and Git configuration intact. Explicit refresh uses Lookout’s normal private fetch refs.
+
 ## Installation
 
-1. Open [Lookout 0.0.2 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.0.2).
-2. Download `Lookout-0.0.2.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+1. Open [Lookout 0.1.0 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.1.0).
+2. Download `Lookout-0.1.0.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
 4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
-The 0.0.1.1 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
+The 0.1.0 preview is ad-hoc signed and has no Apple notarisation. If macOS blocks the verified app on first launch and you want to run it, open **System Settings → Privacy & Security** after the attempt and choose **Open Anyway** for Lookout.
 
 ### System requirements
 
@@ -182,18 +195,18 @@ Make Lookout a useful everyday entry point for development projects.
 - [x] Pin favourite repositories and group by monitored root.
 - [x] Collapse or hide repositories that are up to date.
 - [ ] Global keyboard shortcut to open Lookout.
-- [ ] Copy repository paths and remote URLs.
+- [x] Copy repository paths and remote URLs.
 
 ### 0.2.0 — Repository inspector
 
 Provide more context without requiring a separate Git client.
 
-- [ ] Expanded repository details and changed-file lists.
-- [ ] Read-only diffs for staged and unstaged changes.
-- [ ] Recent commit history with author, date, hash and message.
-- [ ] Lists of incoming and outgoing commits.
-- [ ] Remote URLs, tracking branch and last commit/fetch timestamps.
-- [ ] Copy file paths, commit hashes and branch names.
+- [x] Expanded repository details and changed-file lists.
+- [x] Read-only diffs for staged and unstaged changes.
+- [x] Recent commit history with author, date, hash and message.
+- [x] Lists of incoming and outgoing commits.
+- [x] Remote URLs, tracking branch and last commit/fetch timestamps.
+- [x] Copy file paths, commit hashes and branch names.
 - [ ] Clear error details and useful troubleshooting guidance.
 
 ### 0.3.0 — Git quick actions

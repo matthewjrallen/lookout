@@ -158,18 +158,42 @@ public final class DeveloperApplications {
     }
 
     public func open(_ kind: DeveloperApplicationKind, repositoryPath: String) async throws {
-        if let app = preferred[kind] {
-            if !FileManager.default.isExecutableFile(atPath: app.url.path) { refresh() }
-        } else {
-            refresh()
-        }
-        guard let app = preferred[kind] else { throw LaunchError.unavailable(unavailableName(kind)) }
+        let app = try launchApplication(kind)
         do {
             try await open(app, kind: kind, repositoryPath: repositoryPath)
         } catch {
             refresh()
             throw error
         }
+    }
+
+    public func openFileInEditor(_ url: URL) async throws {
+        try await requireExistingFile(url)
+        let app = try launchApplication(.editor)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.promptsUserIfNeeded = false
+        _ = try await workspace.open([url], withApplicationAt: app.url, configuration: configuration)
+    }
+
+    public func revealFile(_ url: URL) async throws {
+        try await requireExistingFile(url)
+        workspace.activateFileViewerSelecting([url])
+    }
+
+    private func launchApplication(_ kind: DeveloperApplicationKind) throws -> DeveloperApplication {
+        if preferred[kind].map({ FileManager.default.isExecutableFile(atPath: $0.url.path) }) != true { refresh() }
+        guard let app = preferred[kind] else { throw LaunchError.unavailable(unavailableName(kind)) }
+        return app
+    }
+
+    private func requireExistingFile(_ url: URL) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            let exists = url.withUnsafeFileSystemRepresentation { path in
+                var info = stat()
+                return path.map { lstat($0, &info) == 0 } ?? false
+            }
+            guard exists else { throw LaunchError.fileUnavailable }
+        }.value
     }
 
     public func openInFinder(repositoryPath: String) async throws {
@@ -249,6 +273,7 @@ public final class DeveloperApplications {
         case unavailable(String)
         case unsupported(String, DeveloperApplicationKind)
         case repositoryUnavailable
+        case fileUnavailable
         case reservedExtension(String)
 
         var errorDescription: String? {
@@ -263,6 +288,8 @@ public final class DeveloperApplications {
                 "\(name) reserves this folder’s extension for its own documents. Choose a different terminal."
             case .repositoryUnavailable:
                 "The repository folder is missing or cannot be accessed."
+            case .fileUnavailable:
+                "The file is missing or cannot be accessed."
             }
         }
     }

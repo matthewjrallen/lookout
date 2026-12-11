@@ -201,6 +201,7 @@ public struct GitClient: IndependentRemoteChecking {
         guard let executable, let tree = repository.tree, let head = tree.head,
               repository.remote.upstream == observation.upstream, repository.localIssue == nil else { return nil }
         var remote = repository.remote
+        remote.attemptedAt = observation.checkedAt
         switch observation.result {
         case .success(let commit):
             // A user push or fetch may have updated the ordinary ref during our fetch.
@@ -361,11 +362,28 @@ public struct GitClient: IndependentRemoteChecking {
             return .authentication
         }
         if message.contains("couldn't find remote ref") { return .upstreamUnavailable }
+        if ["could not resolve", "name or service not known", "temporary failure in name resolution"].contains(where: message.contains) {
+            return .dns
+        }
+        if ["host key verification failed", "remote host identification has changed", "ssh:", "kex_exchange_identification"]
+            .contains(where: message.contains) { return .ssh }
+        if ["failed to connect", "network is unreachable", "connection refused", "connection reset", "couldn't connect"]
+            .contains(where: message.contains) { return .network }
         return .remoteUnavailable
     }
 
+    func inspect(
+        _ path: String, _ arguments: [String], paths: [Data] = [], limit: Int
+    ) async throws -> CommandResult {
+        guard let executable else { throw CheckIssue.gitUnavailable }
+        guard FileManager.default.fileExists(atPath: path + "/.git") else { throw CheckIssue.folderUnavailable }
+        return await run(executable, path, ["--literal-pathspecs", "-c", "core.fsmonitor=false"] + arguments,
+                         inspection: true, literalPaths: paths, outputLimit: limit)
+    }
+
     private func run(
-        _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false
+        _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false,
+        inspection: Bool = false, literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024
     ) async -> CommandResult {
         guard !Task.isCancelled else { return CommandResult(code: -1, output: Data(), error: Data(), expired: false) }
         var environment = ProcessInfo.processInfo.environment
@@ -383,6 +401,7 @@ public struct GitClient: IndependentRemoteChecking {
         environment["GCM_INTERACTIVE"] = "Never"
         environment["GIT_NO_LAZY_FETCH"] = "1"
         environment["GIT_PROTOCOL_FROM_USER"] = localTransport ? "1" : "0"
+        if inspection { environment["GIT_ALLOW_PROTOCOL"] = "" }
         if network, environment["GIT_SSH_COMMAND"] == nil, environment["GIT_SSH"] == nil {
             let command = await ProcessRunner.run(executable,
                 ["-C", path, "config", "--get", "core.sshCommand"],
@@ -391,7 +410,8 @@ public struct GitClient: IndependentRemoteChecking {
         }
         return await ProcessRunner.run(
             executable, ["--no-optional-locks", "--no-pager", "-C", path] + arguments,
-            environment: environment, timeout: network ? remoteTimeout : localTimeout
+            environment: environment, timeout: network ? remoteTimeout : localTimeout,
+            literalPaths: literalPaths, outputLimit: outputLimit
         )
     }
 
