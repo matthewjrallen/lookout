@@ -174,3 +174,11 @@ Single runs on Apple Silicon macOS 27.0.1 used temporary working repositories an
 ### Native captures
 
 [Popover actions](releases/screenshots/0.3.0-quick-actions.png) · [Inspector review](releases/screenshots/0.3.0-inspector-actions.png) · [Pull confirmation](releases/screenshots/0.3.0-pull-confirmation.png) · [Push confirmation](releases/screenshots/0.3.0-push-confirmation.png) · [Bulk preview](releases/screenshots/0.3.0-bulk-preview.png) · [Progress](releases/screenshots/0.3.0-operation-progress.png) · [Results](releases/screenshots/0.3.0-operation-results.png) · [History](releases/screenshots/0.3.0-operation-history.png) · [Issue #10 regression](releases/screenshots/0.3.0-corrected-status.png)
+
+## Popover focus in 0.3.1
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel` in a logged-in macOS session. The popover lifecycle regression uses an AppKit popover with controlled activation notifications. It checks queued and cancelled openings, repeated presentation, closing through AppKit and handoff to another native window. The existing repository status and Git operations window regressions still exercise the SwiftUI row and confirmation interfaces with disposable repositories.
+
+For interactive review, repeatedly open the packaged app from its icon and the configured shortcut while Finder, Safari or an editor is active. Try the first click, search focus, Escape, status and repository menus, outside dismissal, and Settings, Inspector, Git, folder picker and Sparkle handoffs. Repeat with an existing Lookout window, after sleep, in a full-screen Space and across display changes.
+
+The full native suite passed on Apple Silicon macOS 27.0.1. The universal review DMG mounted with the Applications shortcut and release notes. Its SHA-256 and the ad-hoc signed app verified. Both app slices target macOS 14. The signed loopback Sparkle test excluded the pre-release in stable-only mode, then installed and relaunched build 11 over build 10 with the monitored folder, refresh interval, icon, count visibility and update channel preserved.

@@ -29,9 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let login = LoginRegistration()
     private let applications = DeveloperApplications()
     private let keyboard = PopoverKeyboard()
-    private var keyboardMonitor: Any?
-    private var previousApplication: NSRunningApplication?
-    private let popover = NSPopover()
+    private lazy var popoverPresentation = PopoverPresentation(keyboard: keyboard)
     private var statusItem: NSStatusItem?
     private var menuBarArtwork: MenuBarArtwork?
     private var settingsWindow: NSWindow?
@@ -48,20 +46,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
         item.button?.action = #selector(togglePopover)
         item.button?.target = self
-        popover.behavior = .transient
-        popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
+        popoverPresentation.popover.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             PopoverView(
                 monitor: monitor, updates: updates, preferences: preferences, applications: applications,
                 keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
                 settings: { [weak self] in self?.openSettings() },
                 about: { [weak self] in self?.openAbout() },
                 editWebsites: { [weak self] repository in
-                    self?.popover.close()
+                    self?.popoverPresentation.closeForWindowPresentation()
                     self?.inspectors.editWebsites(for: repository)
                 },
                 inspect: { [weak self] repository in
-                    self?.popover.close()
+                    self?.popoverPresentation.closeForWindowPresentation()
                     self?.inspectors.present(repository)
                 },
                 gitOperations: gitOperations,
@@ -70,18 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         })
         updates.bringForward = { [weak self] in
-            self?.popover.close()
+            self?.popoverPresentation.closeForWindowPresentation()
             NSApp.activate()
         }
         KeyboardShortcuts.onKeyUp(for: .toggleLookout) { [weak self] in self?.togglePopover() }
-        keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.popover.isShown,
-                  let window = self.popover.contentViewController?.view.window, window.isKeyWindow,
-                  (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
-                  let key = PopoverKey(event: event) else { return event }
-            if !event.isARepeat || key == .previous || key == .next { self.keyboard.keys.send(key) }
-            return nil
-        }
         observeStatus()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
@@ -170,31 +158,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePopover() {
-        if popover.isShown {
-            dismissPopover()
-        } else if let button = statusItem?.button {
-            let frontmost = NSWorkspace.shared.frontmostApplication
-            previousApplication = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
-            applications.refresh()
-            NSApp.activate()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.popover.isShown else { return }
-                self.popover.contentViewController?.view.window?.makeKey()
-                self.keyboard.opened.send(())
-            }
-        }
+        guard let button = statusItem?.button else { return }
+        applications.refresh()
+        popoverPresentation.toggle(relativeTo: button)
     }
 
-    private func dismissPopover() {
-        popover.performClose(nil)
-        if NSApp.isActive { previousApplication?.activate() }
-        previousApplication = nil
-    }
+    private func dismissPopover() { popoverPresentation.dismiss() }
 
     @objc private func didWake() { monitor.didWake() }
-    @objc private func willSleep() { monitor.willSleep() }
+    @objc private func willSleep() {
+        popoverPresentation.closeForWindowPresentation()
+        monitor.willSleep()
+    }
     @objc private func volumesChanged() { monitor.volumesChanged() }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -203,11 +178,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
+        popoverPresentation.stop()
     }
 
     private func selectFolders() {
-        popover.close()
+        popoverPresentation.closeForWindowPresentation()
         let picker = NSOpenPanel()
         picker.prompt = "Add Folders"
         picker.message = "Lookout will scan these folders and their subfolders for Git repositories."
@@ -244,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showGitOperations(_ page: GitOperationsWindow.Page) {
-        popover.close()
+        popoverPresentation.closeForWindowPresentation()
         gitWindow.present(page, operations: gitOperations, preferences: preferences, monitor: monitor) {
             [weak self] repository, action, target in
             self?.inspectors.present(repository, action: action, target: target)
@@ -266,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ window: NSWindow?) {
-        popover.close()
+        popoverPresentation.closeForWindowPresentation()
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
     }

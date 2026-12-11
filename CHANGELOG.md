@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.1
+
+- Coordinate menu bar popover activation and keyboard focus with AppKit so search, buttons and menus receive input reliably.
+- Keep Lookout active when opening Settings, the Repository Inspector, Git operations and other Lookout windows from the popover.
+
 ## 0.3.0
 
 - Added Git quick actions in the popover and Repository Inspector, including Fetch All and selectable previews for Pull All and Push All.

@@ -32,7 +32,9 @@ Local checks reuse Git configuration output to read the first fetch URL for each
 
 Developer Tools resolves installed application bundle identifiers through LaunchServices. A saved choice has a file bookmark and bundle identifier so Lookout can recover a moved, renamed or replaced copy. Lookout passes directory URLs, Warp link components or discrete command-line arguments through NSWorkspace. Unknown terminal bundles have no generic launch fallback because launching an app alone cannot guarantee the starting directory. App choices are scoped to Lookout’s own preferences.
 
-The application delegate registers one Toggle Lookout key-up handler with KeyboardShortcuts and presents the existing NSPopover. A local key monitor routes navigation keys only while that popover has focus. The SwiftPM KeyboardShortcuts 1.15.0 pin supports the standalone Swift toolchain used by the build scripts. Its resources and MIT licence are included in the application bundle.
+The application delegate registers one Toggle Lookout key-up handler with KeyboardShortcuts. PopoverPresentation shows the native transient popover after AppKit reports activation. It uses the popover and key-window lifecycle to focus search once per opening. A local key monitor routes navigation keys for the key popover and yields during native menu tracking. The monitor is removed when closing starts.
+
+The earlier implementation showed the popover before activation was confirmed and tried to make it key again on the next main-queue turn. That sequence allowed activation, key-window selection and search focus to race. The coordinator separates native outside dismissal, explicit dismissal and handoff to another Lookout interface. Only explicit dismissal can restore the previous app, after the popover closes and while Lookout is still active with no other visible key-capable window. Window handoffs and app deactivation clear pending opening and restoration state. The SwiftPM KeyboardShortcuts 1.15.0 pin supports the standalone Swift toolchain used by the build scripts. Its resources and MIT licence are included in the application bundle.
 
 ## Updates
 
