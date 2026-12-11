@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.2.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0). Version 0.2.5 is in development.
+> **Development status.** Version 0.2.6 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -107,7 +107,7 @@ Previews are limited to 512 KiB of Git diff output, 8,000 lines and 16 KiB per l
 
 ## Enhancements and refinements in 0.2.1
 
-In **Settings → General → Menu bar**, preview and select Binoculars, Radar, Eye, Git Branch or Original Lookout. The icon changes immediately. The status symbol indicates monitoring, refresh, attention or unavailable information. The circular badge counts unique repositories needing attention. It disappears at zero and displays **99+** for higher counts, with the exact count in the tooltip and accessibility label. You can hide the badge in the same settings.
+In **Settings → General → Menu bar**, preview and select Binoculars, Radar, Eye, Git Branch or Original Lookout. The icon changes immediately. The badge counts unique repositories needing attention. It disappears at zero and displays **99+** for higher counts. The tooltip and accessibility label show the exact count and monitoring state. You can hide the badge in the same settings.
 
 Choose **Edit Project Websites…** from a repository’s menu in the popover or inspector. Save an optional **Development URL**, **Live URL** or both. Enter an HTTP or HTTPS address, including localhost and a custom port if needed. Clear a field and save to remove its link. Each worktree keeps its own settings. The globe opens a single configured site directly or presents a menu when both are set. The repository actions also let you copy each saved address.
 
@@ -160,6 +160,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.2.0](#020--repository-inspector) | Repository inspector |
 | [0.2.1](#021--enhancements-and-refinements) | Enhancements and refinements |
 | [0.2.5](#025--appearance-and-themes) | Appearance and themes |
+| [0.2.6](#026--menu-bar-refinements) | Menu bar refinements |
 | [0.3.0](#030--git-quick-actions) | Git quick actions |
 | [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
 | [0.5.0](#050--branch-intelligence) | Branch intelligence |
@@ -245,6 +246,11 @@ Provide more context without requiring a separate Git client.
 - [x] Follow the system appearance or choose Light or Dark for Lookout.
 - [x] Apply the palette immediately to the popover, inspector and Settings.
 - [x] Save the theme, mode and optional gradients independently of other preferences.
+
+### 0.2.6 — Menu bar refinements
+
+- [x] Overlay a smaller attention count on the selected menu bar icon.
+- [x] Remove the separate Git status symbol and use the compact layout in the Settings previews.
 
 ### 0.3.0 — Git quick actions
 

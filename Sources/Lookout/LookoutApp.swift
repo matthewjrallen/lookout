@@ -129,9 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 || ($0.remote.issue?.isConfiguration != true && ($0.remote.issue != nil
                     || $0.remote.divergence == nil || $0.remote.needsRemoteCheck)))
         }
-        let state: MenuBarPresentation.Status = refreshing ? .checking : count > 0 ? .attention : hasUnknown ? .unknown : .current
-        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, status: state, count: count,
-                                               showsCount: preferences.showCount)
+        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, count: count, showsCount: preferences.showCount)
         if statusItem.length != presentation.width { statusItem.length = presentation.width }
         if let menuBarArtwork {
             if menuBarArtwork.presentation != presentation { menuBarArtwork.presentation = presentation }
@@ -143,12 +141,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarArtwork = artwork
         }
         let description: String
-        switch state {
-        case .checking:
+        if refreshing {
             description = count > 0 ? "Refreshing repositories. " + presentation.countDescription : "Refreshing repositories"
-        case .attention: description = presentation.countDescription
-        case .unknown: description = "Some statuses are unavailable"
-        case .current: description = monitor.folders.isEmpty ? "Add a folder to start monitoring" : "Monitoring repositories"
+        } else if count > 0 {
+            description = presentation.countDescription
+        } else if hasUnknown {
+            description = "Some statuses are unavailable"
+        } else {
+            description = monitor.folders.isEmpty ? "Add a folder to start monitoring" : "Monitoring repositories"
         }
         button.toolTip = "Lookout · " + description
         button.setAccessibilityLabel("Lookout. " + description)

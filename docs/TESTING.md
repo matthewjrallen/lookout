@@ -134,3 +134,11 @@ For visual review, use temporary repositories with a selected changed file, loca
 - Relaunch with a custom appearance. Verify Restore Appearance Defaults and confirm that folders, icon and badge, shortcuts, Git tools and the Sparkle update channel keep their saved values.
 
 The release review captured the popover, Appearance Settings and the inspector’s selected-file diff in each of the 22 theme and appearance combinations on Apple Silicon. The [light gallery](releases/screenshots/0.2.5-themes-light.png) and [dark gallery](releases/screenshots/0.2.5-themes-dark.png) use disposable repositories with clean, modified, incoming and outgoing states. The repository-list, inspector and monitoring benchmarks passed. The signed loopback Sparkle feed excluded the pre-release in stable-only mode, then installed and relaunched build 7 from build 6 with the monitored folder, refresh interval, menu bar settings and channel intact.
+
+## Menu bar refinements in 0.2.6
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --filter MenuBarAppearanceTests` in a logged-in macOS session. The drawing test checks all five icon designs with counts of 0, 1, 5, 9, 10, 25, 99 and 100 in light and dark appearances at 1× and 2×.
+
+For a packaged-app check, add five disposable repositories in Settings and make one untracked change in each. With the popover closed, remove and restore those changes to check that the badge disappears and returns automatically. Change each icon in **Settings → General** and compare the preview with the live status item. Toggle **Show repository attention count** while the five repositories still need attention.
+
+The [0.2.5 menu bar](releases/screenshots/0.2.6-menu-bar-before.png) and [0.2.6 menu bar](releases/screenshots/0.2.6-menu-bar-after.png) screenshots show five repositories needing attention at native Retina scale.
