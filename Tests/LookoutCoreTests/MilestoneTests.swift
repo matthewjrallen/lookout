@@ -327,7 +327,7 @@ struct MilestoneTests {
         """)
         let client = GitClient(executable: wrapper.path)
         let initial = await client.check(Repository(path: repo.path), fetch: true, force: false)
-        #expect(initial.remote.issue == .remoteUnavailable)
+        #expect(initial.remote.issue == .dns)
         #expect(initial.remote.divergence == Divergence(ahead: 0, behind: 0))
         #expect(initial.remote.checkedAt == nil)
         #expect(!initial.isSynchronized)

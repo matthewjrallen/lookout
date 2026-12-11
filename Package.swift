@@ -20,7 +20,8 @@ let package = Package(
             dependencies: ["LookoutCore", "Sparkle", "KeyboardShortcuts"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
-        .testTarget(name: "LookoutCoreTests", dependencies: ["LookoutCore"])
+        .testTarget(name: "LookoutCoreTests", dependencies: ["LookoutCore"]),
+        .testTarget(name: "LookoutAppTests", dependencies: ["Lookout", "LookoutCore"])
     ],
     swiftLanguageModes: [.v5]
 )

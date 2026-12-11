@@ -37,3 +37,13 @@ The application delegate registers one Toggle Lookout key-up handler with Keyboa
 ## Updates
 
 Sparkle performs checking, native presentation, validation, installation and relaunch. The app supplies allowed channels through its delegate. The production feed and trust anchor are compiled into the bundle’s Info.plist. See [RELEASING.md](RELEASING.md).
+
+## Repository inspector
+
+The accessory app owns one resizable AppKit window per inspected working-tree path. Each window hosts SwiftUI views and observes the same monitor as the popover. Closing the window removes its view and cancels its tasks. The last window frame and diff presentation options use the app’s preference domain. Diffs and commit contents are held in memory for the open view.
+
+Inspection is on demand. A separate two-process limit keeps inspector Git work independent of the monitor’s local and remote queues. Inspector commands use the same cancellable process runner and local timeout, with optional locks, the pager, filesystem monitor hooks and network transports disabled. Changed-file records are parsed as NUL-delimited porcelain v2, with raw path bytes preserved for Git arguments. The inspector checks directly initialised submodules separately so each child’s clean and process filter overrides apply. Inspect nested submodules individually for their own file changes.
+
+Diffs disable external diff programs and text conversion. Staged changes compare HEAD with the index. Unstaged changes compare the index with the working tree. Conflict previews compare with our side. Submodule diffs show changes to Git commit pointers. Untracked previews read a bounded regular file without following symlinks. Git jobs have bounded output and the native selectable text view limits displayed lines and line length. Selection, repository refresh and diff options have separate request identities so an obsolete request cannot replace a new selection. A new working-tree check keeps the displayed patch visible and offers a reload.
+
+The history and comparison lists use immutable commit IDs from the monitor’s snapshot. Incoming walks the effective upstream minus HEAD. Outgoing walks HEAD minus the effective upstream. A local tracking ref updated by an external push or fetch can supersede a private fetch snapshot without updating the last successful network check time. The inspector does not fetch for navigation. Commit details read actual parents from the commit object so a shallow boundary is distinct from a root commit. A merge diff uses the first parent. Diagnostics report categorised failures and times without exposing raw Git stderr.

@@ -1,0 +1,320 @@
+import AppKit
+import LookoutCore
+import SwiftUI
+
+@MainActor
+enum LookoutClipboard {
+    @discardableResult
+    static func copy(_ text: String, to pasteboard: NSPasteboard = .general) -> Bool {
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string)
+    }
+}
+
+@MainActor
+final class InspectorWindows: NSObject, NSWindowDelegate {
+    private var windows: [String: NSWindow] = [:]
+    private let monitor: Monitor
+    private let preferences: Preferences
+    private let applications: DeveloperApplications
+    private let inspector: RepositoryInspector
+    private let frameName: String
+
+    init(monitor: Monitor, preferences: Preferences, applications: DeveloperApplications,
+         inspector: RepositoryInspector = RepositoryInspector(), frameName: String = "Repository Inspector") {
+        self.monitor = monitor
+        self.preferences = preferences
+        self.applications = applications
+        self.inspector = inspector
+        self.frameName = frameName
+    }
+
+    @discardableResult
+    func present(_ repository: Repository) -> NSWindow {
+        let window = windows[repository.path] ?? makeWindow(repository)
+        NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    private func makeWindow(_ repository: Repository) -> NSWindow {
+        let view = InspectorView(initial: repository, monitor: monitor, preferences: preferences,
+                                 applications: applications, inspector: inspector)
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = []
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.title = "\(repository.name) — Repository Inspector"
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 740, height: 520)
+        window.setAccessibilityIdentifier("repositoryInspector")
+        window.setContentSize(NSSize(width: 1020, height: 680))
+        window.center()
+        window.setFrameUsingName(frameName)
+        if !windows.isEmpty { window.cascadeTopLeft(from: NSPoint(x: window.frame.minX, y: window.frame.maxY)) }
+        window.delegate = self
+        windows[repository.path] = window
+        return window
+    }
+
+    func windowDidMove(_ notification: Notification) { saveFrame(notification) }
+    func windowDidResize(_ notification: Notification) { saveFrame(notification) }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let key = windows.first(where: { $0.value === window })?.key else { return }
+        saveFrame(notification)
+        windows.removeValue(forKey: key)
+        window.contentViewController = nil
+    }
+
+    private func saveFrame(_ notification: Notification) {
+        (notification.object as? NSWindow)?.saveFrame(usingName: frameName)
+    }
+}
+
+struct InspectorView: View {
+    let initial: Repository
+    let monitor: Monitor
+    @Bindable var preferences: Preferences
+    let applications: DeveloperApplications
+    let inspector: RepositoryInspector
+
+    @ViewState<Section> private var section = .changes
+    @ViewState<Int> private var reload = 0
+    @ViewState<String?> private var feedback: String?
+    @ViewState<String?> private var actionError: String?
+    @ViewState<ChangedCount?> private var inspectedCount: ChangedCount?
+
+    private struct ChangedCount {
+        let count: Int
+        let checkedAt: Date?
+    }
+
+    private enum Section: String, CaseIterable, Identifiable {
+        case changes = "Changes", history = "History", incoming = "Incoming", outgoing = "Outgoing", details = "Details"
+        var id: Self { self }
+
+        var range: InspectionRange.Kind? { InspectionRange.Kind(rawValue: rawValue) }
+    }
+
+    private var current: Repository? { monitor.repositories.first { $0.path == initial.path } }
+    private var repository: Repository {
+        if let current { return current }
+        var unavailable = initial
+        unavailable.isUnavailable = true
+        return unavailable
+    }
+    private var available: Bool { current != nil && !repository.isUnavailable && repository.localIssue != .folderUnavailable }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            Group {
+                if section == .details {
+                    InspectorDetailsView(repository: repository, monitor: monitor, preferences: preferences,
+                                         inspector: inspector, available: available, reload: reload,
+                                         copy: copy, refresh: refresh)
+                } else if !available {
+                    ContentUnavailableView("Repository Unavailable", systemImage: "externaldrive.badge.exclamationmark",
+                                           description: Text("Check Details for monitoring and recovery information."))
+                } else if let kind = section.range {
+                    InspectorCommitsView(repository: repository, kind: kind, inspector: inspector,
+                                         options: preferences.diffOptions, reload: reload, copy: copy)
+                        .id(kind)
+                } else {
+                    InspectorChangesView(repository: repository, inspector: inspector, options: preferences.diffOptions,
+                                         reload: reload, copy: copy, open: openChangedFile, changedCount: {
+                                             inspectedCount = ChangedCount(count: $0, checkedAt: $1)
+                                         })
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let feedback {
+                Divider()
+                Label(feedback, systemImage: "checkmark.circle")
+                    .font(.caption).foregroundStyle(.secondary).padding(7)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .alert("Couldn’t Open Item", isPresented: Binding(get: { actionError != nil }, set: {
+            if !$0 { actionError = nil }
+        })) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
+        .task(id: feedback) {
+            if feedback != nil {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { feedback = nil }
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(repository.name).font(.title2.weight(.semibold)).lineLimit(1)
+                    Text(repository.path).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                        .help(repository.path)
+                        .contextMenu { Button("Copy Repository Path") { copy(repository.path, "Repository path copied") } }
+                }
+                Spacer()
+                actionButtons
+            }
+            HStack(alignment: .top, spacing: 14) {
+                summary("Branch", repository.tree?.branch ?? (repository.tree == nil ? "Unknown" : "Detached HEAD"),
+                        copyValue: repository.tree?.branch)
+                summary("Upstream", repository.upstreamLabel ?? "Unavailable", copyValue: repository.upstreamLabel)
+                summary("Working Tree", repository.tree.map(worktreeLabel) ?? "Unknown")
+                summary("Changed", changedCount.map(String.init) ?? "—")
+                summary("Incoming", comparisonCount(repository.remote.divergence?.behind))
+                summary("Outgoing", comparisonCount(repository.remote.divergence?.ahead))
+                summary("Comparison", repository.inspectorFreshness)
+            }
+            HStack {
+                Picker("Inspector Section", selection: $section) {
+                    ForEach(Section.allCases) { item in Text(item.rawValue).tag(item) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                Spacer()
+                diffSettings
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private var changedCount: Int? {
+        if available, let inspectedCount, inspectedCount.checkedAt == repository.localCheckedAt { return inspectedCount.count }
+        return repository.tree?.changed
+    }
+
+    private func comparisonCount(_ count: Int?) -> String {
+        guard let count else { return "—" }
+        return repository.inspectorFreshness == "Local refs only" ? "\(count) local" : String(count)
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 6) {
+            Button { perform { try await applications.open(.editor, repositoryPath: repository.path) } } label: {
+                AppActionIcon(app: applications.selected(.editor), symbol: "chevron.left.forwardslash.chevron.right")
+            }
+            .help("Open in Preferred Editor").accessibilityLabel("Open in Preferred Editor")
+            .disabled(!available || applications.selected(.editor) == nil)
+            Button { perform { try await applications.open(.terminal, repositoryPath: repository.path) } } label: {
+                AppActionIcon(app: applications.selected(.terminal), symbol: "terminal")
+            }
+            .help("Open in Preferred Terminal").accessibilityLabel("Open in Preferred Terminal")
+            .disabled(!available || applications.selected(.terminal) == nil)
+            Button { refresh() } label: { Image(systemName: "arrow.clockwise") }
+                .help("Refresh Repository").accessibilityLabel("Refresh Repository")
+                .keyboardShortcut("r", modifiers: .command)
+            Menu {
+                Button("Open in Finder") { perform { try await applications.openInFinder(repositoryPath: repository.path) } }
+                    .disabled(!available)
+                if let link = repository.preferredRemoteLink?.webURL {
+                    Button("Open Remote Repository") { NSWorkspace.shared.open(link) }
+                } else {
+                    Menu("Open Remote Repository") {
+                        ForEach(repository.remoteLinks.filter { $0.webURL != nil }) { remote in
+                            Button(remote.name) { if let link = remote.webURL { NSWorkspace.shared.open(link) } }
+                        }
+                    }
+                    .disabled(!repository.remoteLinks.contains { $0.webURL != nil })
+                }
+                Divider()
+                Button("Copy Repository Path") { copy(repository.path, "Repository path copied") }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuIndicator(.hidden).fixedSize()
+            .help("Repository Actions").accessibilityLabel("Repository Actions")
+        }
+    }
+
+    private var diffSettings: some View {
+        Menu {
+            Toggle("Wrap Lines", isOn: $preferences.diffOptions.wraps)
+            Toggle("Ignore Whitespace in Diffs", isOn: $preferences.diffOptions.ignoresWhitespace)
+            Picker("Context Lines", selection: $preferences.diffOptions.context) {
+                ForEach([0, 1, 3, 5, 10, 20], id: \.self) { Text(String($0)).tag($0) }
+            }
+            Picker("Font Size", selection: $preferences.diffOptions.fontSize) {
+                ForEach([10, 11, 12, 13, 14, 16, 18], id: \.self) { Text("\($0) pt").tag($0) }
+            }
+        } label: { Label("Diff Settings", systemImage: "slider.horizontal.3") }
+        .fixedSize()
+    }
+
+    private func worktreeLabel(_ tree: WorkingTree) -> String {
+        if repository.isUnavailable || repository.localIssue != nil { return "Cached" }
+        if tree.conflicts > 0 { return "Conflicted" }
+        return tree.isClean ? "Clean" : "Modified"
+    }
+
+    private func summary(_ label: String, _ value: String, copyValue: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                .help(value)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if let copyValue { Button("Copy \(label)") { copy(copyValue, "\(label) copied") } }
+        }
+    }
+
+    private func refresh() {
+        if let current {
+            if current.isUnavailable { monitor.scan() }
+            else { monitor.refresh(current) }
+        } else {
+            monitor.scan()
+        }
+        reload += 1
+    }
+
+    private func copy(_ value: String, _ message: String) {
+        if LookoutClipboard.copy(value) { feedback = message }
+    }
+
+    private func openChangedFile(_ file: InspectedFile, reveal: Bool) {
+        let url = file.path.fileURL(in: repository.path)
+        perform {
+            if reveal { try await applications.revealFile(url) }
+            else { try await applications.openFileInEditor(url) }
+        }
+    }
+
+    private func perform(_ action: @escaping () async throws -> Void) {
+        Task {
+            do { try await action() }
+            catch { actionError = error.localizedDescription }
+        }
+    }
+}
+
+extension Repository {
+    var upstreamLabel: String? { remote.upstream?.label ?? tree?.upstream }
+
+    var inspectorFreshness: String {
+        if remote.divergence == nil { return "Unknown" }
+        if isUnavailable || isPaused || localIssue != nil || remote.isStale { return "Stale" }
+        if remote.upstream?.remote == "." { return "Local branch" }
+        if remote.checkedAt == nil { return "Local refs only" }
+        return "Current"
+    }
+}
+
+struct InspectorProblem: View {
+    let title: String
+    let message: String
+    var body: some View {
+        ContentUnavailableView(title, systemImage: "exclamationmark.circle", description: Text(message))
+    }
+}

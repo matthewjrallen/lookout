@@ -11,6 +11,9 @@ public struct RefreshIntervals: Equatable, Sendable {
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    public var diffOptions: DiffOptions {
+        didSet { defaults.set(try? PropertyListEncoder().encode(diffOptions), forKey: "inspectorDiffOptions") }
+    }
     public var showCount: Bool { didSet { defaults.set(showCount, forKey: "showCount") } }
     public var includesPreReleases: Bool { didSet { defaults.set(includesPreReleases, forKey: "includesPreReleases") } }
     public var intervals: RefreshIntervals {
@@ -68,6 +71,9 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        diffOptions = defaults.data(forKey: "inspectorDiffOptions").flatMap {
+            try? PropertyListDecoder().decode(DiffOptions.self, from: $0)
+        } ?? DiffOptions()
         defaults.register(defaults: [
             "showCount": true, "includesPreReleases": previewDefault,
             "separateFavourites": true, "focusSearch": true,

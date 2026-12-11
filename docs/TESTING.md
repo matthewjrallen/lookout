@@ -82,3 +82,30 @@ The monitoring benchmark passed separately with peak fetch concurrency of two. T
 The native Developer Tools pickers displayed the installed VS Code, Apple Terminal, Ghostty and Rex icons and exposed their selected values to accessibility. The application chooser rejected an unsupported app with an explanation and kept the previous choice. Restore Defaults returned to Apple Terminal. Native folder-open events started Terminal, Ghostty and Rex shells in temporary repository paths containing spaces, a plus sign and Unicode.
 
 A signed loopback Sparkle feed offered a disposable build 5. The stable channel excluded it. Enabling pre-releases showed the signed notes, and Sparkle installed the update and relaunched. The selected Rex terminal and recorded Control–Option–Shift–Command–L shortcut survived the upgrade. The review DMG’s checksum, mounted app signature, release notes and Applications shortcut verified. Both executable slices target macOS 14.0. The review package uses ad-hoc Apple signing.
+
+## Repository inspector in 0.2.0
+
+Inspector tests use temporary Git repositories and local bare remotes. They cover staged and unstaged comparisons, conflicting changes, renames, literal paths with spaces, Unicode and newlines, submodules, binary and truncated previews, whitespace and context settings, suppression of configured diff, text conversion and clean filters, and preservation of the index. History tests cover multiline messages, empty repositories, root and merge commits, detached HEAD, pagination and shallow boundaries. Comparison tests cover custom remotes, divergence, failed checks, external pushes and pulls. The tests also cover a cancelled Git process, preference persistence and background monitoring during a blocked inspection.
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --filter InspectorWindowTests` in a logged-in macOS session for the AppKit window identity, close and frame restoration tests and the isolated native pasteboard test.
+
+For a packaged-app check, use disposable monitored repositories. Open the same repository from the information icon, context menu, double-click and Command–I. Verify the window becomes key, can resize, and closes with Command–W. Confirm Return in the popover opens the preferred editor and the recorded global shortcut still toggles the popover. Check light and dark appearances, keyboard traversal, search, row selection, VoiceOver announcements and text copying. Open a changed file in the selected editor and reveal it in Finder. Confirm that an external push updates Outgoing without an extra fetch. Use the loopback Sparkle procedure above when verifying an installed 0.1.0-to-0.2.0 upgrade.
+
+### Inspector performance
+
+Run `LOOKOUT_BENCHMARK=1 scripts/test.sh --filter benchmarkInspectorLoads`. These single-run measurements on Apple Silicon macOS 27.0.1 include Git subprocesses and parsing. They exclude window presentation and text drawing.
+
+| Fixture | Changed entries | First history page | Displayed diff lines | Changes | History | Diff |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 commit | 5 | 1 | 27 | 19.2 ms | 7.1 ms | 19.1 ms |
+| 3,001 commits | 1,201 | 50 | 8,000 | 21.8 ms | 13.8 ms | 31.4 ms |
+
+With the inspector closed, the existing 100-repository benchmark measured a 2.180 s local pass, 8.974 s full refresh, 0.614 s event-to-status update, 0.02% sampled idle CPU, 13.6 MiB resident memory and a 29.2 ms maximum main-actor heartbeat gap. The 0.1.0 recorded baseline was 2.091 s for the local pass and 9.347 s for full refresh, with 0.01% sampled idle CPU and 48.4 MiB resident memory. Both runs used 400 Git invocations per warm local pass and peaked at two fetches. These are short test-process samples, and the memory results vary between runs.
+
+### Review package and upgrade
+
+The macOS suite passed with the two opt-in AppKit tests enabled. Native captures of a disposable repository verified the changed-file sections, original and modified line numbers, and diff colours in light and dark appearances. A native window harness presented the inspector in about 145 ms. That sample measures window presentation before asynchronous content loading.
+
+The local 0.2.0 build 5 DMG mounted with its release notes and Applications shortcut. Its SHA-256 and the app’s nested ad-hoc signature verified. The executable and Sparkle framework both contained Intel and Apple Silicon slices, and the app executable targeted macOS 14.0 on both architectures.
+
+A scripted Sparkle driver in a disposable 0.1.0 build 4 bundle excluded the signed loopback pre-release in stable-only mode. Enabling pre-releases offered build 5 and its signed release notes. Sparkle installed and relaunched the 0.2.0 executable. The monitored folder, refresh interval, list sort, menu bar count and update channel settings survived. Interactive checks for the popover entry points, keyboard shortcuts, VoiceOver and launching a changed file in the preferred editor remain open.
