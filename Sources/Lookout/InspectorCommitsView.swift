@@ -9,6 +9,7 @@ struct InspectorCommitsView: View {
     let reload: Int
     let copy: (String, String) -> Void
 
+    @Environment(\.themePalette) private var palette
     @ViewState<[InspectedCommit]> private var commits = []
     @ViewState<String?> private var selection: String?
     @ViewState<ListKey?> private var loaded: ListKey?
@@ -27,7 +28,7 @@ struct InspectorCommitsView: View {
         VStack(spacing: 0) {
             if kind != .history {
                 comparisonStatus(key.range)
-                Divider()
+                ThemeDivider()
             }
             if isShallow {
                 Label("Shallow history. Commits beyond the available history may be missing.", systemImage: "clock")
@@ -111,6 +112,7 @@ struct InspectorCommitsView: View {
             .font(.caption)
         }
         .padding(10)
+        .background(palette.usesNativeSurface ? .clear : palette.card)
     }
 
     @ViewBuilder private func list(_ key: ListKey) -> some View {
@@ -128,8 +130,11 @@ struct InspectorCommitsView: View {
                         Button("Copy Full Commit Hash") { copy(commit.id, "Full commit hash copied") }
                         Button("Copy Abbreviated Hash") { copy(commit.shortHash, "Abbreviated hash copied") }
                     }
+                    .modifier(InspectorRowBackground(selected: selection == commit.id))
                 }
-                .listStyle(.sidebar).accessibilityLabel(kind.rawValue + " Commits")
+                .listStyle(.sidebar)
+                .scrollContentBackground(palette.usesNativeSurface ? .automatic : .hidden)
+                .accessibilityLabel(kind.rawValue + " Commits")
                 if let error {
                     Text(error).font(.caption).padding(8)
                 } else if hasMore {

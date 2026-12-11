@@ -17,6 +17,7 @@ struct PopoverView: View {
     let editWebsites: (Repository) -> Void
     let inspect: (Repository) -> Void
 
+    @Environment(\.themePalette) private var palette
     @ViewState<String> private var query = ""
     @ViewState<RepositoryFilter> private var filter: RepositoryFilter = .all
     @ViewState<String?> private var focusedRepository: String?
@@ -43,7 +44,7 @@ struct PopoverView: View {
         let visible = list.groups.filter { preferences.isGroupExpanded($0.id) }.flatMap(\.repositories)
         return VStack(spacing: 0) {
             header.padding(.horizontal, 17).padding(.vertical, 14)
-            Divider()
+            ThemeDivider()
             if monitor.repositories.isEmpty && (monitor.gitAvailable || monitor.folders.isEmpty) {
                 placeholder
             } else {
@@ -63,7 +64,7 @@ struct PopoverView: View {
             if let feedback {
                 Text(feedback.message)
                     .font(.caption)
-                    .foregroundStyle(feedback.failure ? Color.red : Color.secondary)
+                    .foregroundStyle(feedback.failure ? Color.red : palette.secondaryText)
                     .accessibilityAddTraits(.updatesFrequently)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 6)
@@ -74,10 +75,14 @@ struct PopoverView: View {
                         } catch {}
                     }
             }
-            Divider()
+            ThemeDivider()
             footer.padding(.horizontal, 16).padding(.vertical, 9)
         }
         .frame(width: 460)
+        .background {
+            ThemeBackground(palette: palette, transparentNative: true)
+                .clipShape(.rect(cornerRadius: popoverCornerRadius))
+        }
         .onReceive(keyboard.opened) {
             revealCurrent = false
             if preferences.focusSearch { searchFocused = true }
@@ -88,15 +93,21 @@ struct PopoverView: View {
         }
     }
 
+    private var popoverCornerRadius: CGFloat {
+        // Keep the tint inside the native popover's material and leave its arrow to AppKit.
+        if #available(macOS 26, *) { return 22 }
+        return 10
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable().aspectRatio(contentMode: .fit).frame(width: 36, height: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Lookout").font(.headline)
+                Text("Lookout").font(.headline).foregroundStyle(palette.primaryText)
                 Text("\(monitor.repositories.count) repositories · \(monitor.summary.attention) need attention")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(palette.secondaryText)
             }
             Spacer()
             Button(action: monitor.refresh) {
@@ -117,13 +128,13 @@ struct PopoverView: View {
     private func controls(_ list: RepositoryList) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText).accessibilityHidden(true)
                 TextField("Search repositories", text: $query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                 if !query.isEmpty {
                     Button { query = ""; searchFocused = true } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(palette.secondaryText)
                     }
                     .buttonStyle(.borderless)
                     .help("Clear search")
@@ -131,7 +142,16 @@ struct PopoverView: View {
                 }
             }
             .padding(7)
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+            .background {
+                RoundedRectangle(cornerRadius: 6).fill(palette.isNative ? Color.secondary.opacity(0.075) : palette.card)
+            }
+            .overlay {
+                if !palette.isNative || palette.increasedContrast {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(searchFocused ? palette.focus : palette.border, lineWidth: searchFocused ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
+            }
             HStack {
                 Picker("Filter repositories", selection: $filter) {
                     ForEach(RepositoryFilter.allCases) { option in
@@ -139,6 +159,8 @@ struct PopoverView: View {
                     }
                 }
                 .labelsHidden()
+                .background(palette.isNative || filter == .all ? .clear : palette.selectedRow,
+                            in: RoundedRectangle(cornerRadius: 5))
                 if filter != .all {
                     Button("Reset Filter") { filter = .all }.buttonStyle(.link)
                 }
@@ -167,7 +189,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 6) {
             if list.groups.isEmpty {
                 Text(list.hiddenCount > 0 ? "All matching repositories are up to date." : "No repositories match.")
-                    .foregroundStyle(.secondary).padding(.vertical, 8)
+                    .foregroundStyle(palette.secondaryText).padding(.vertical, 8)
                 if list.matchingCount == 0 && (!query.isEmpty || filter != .all) {
                     Button("Clear Search and Filters") { query = ""; filter = .all }.buttonStyle(.link)
                 }
@@ -199,7 +221,7 @@ struct PopoverView: View {
             }
             if list.hiddenCount > 0 {
                 HStack {
-                    Text("\(list.hiddenCount) up to date and hidden").foregroundStyle(.secondary)
+                    Text("\(list.hiddenCount) up to date and hidden").foregroundStyle(palette.secondaryText)
                     Button("Show", action: { revealCurrent = true }).buttonStyle(.link)
                 }
                 .font(.caption)
@@ -220,7 +242,7 @@ struct PopoverView: View {
             HStack(spacing: 5) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .frame(width: 12).accessibilityHidden(true)
-                Text(group.name)
+                Text(group.name).foregroundStyle(palette.isNative ? palette.secondaryText : palette.secondaryAccent)
                 Spacer()
                 Text("\(group.repositories.count)")
                     .accessibilityLabel("\(group.repositories.count) repositories")
@@ -229,7 +251,7 @@ struct PopoverView: View {
                 }
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(palette.secondaryText)
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
@@ -261,8 +283,8 @@ struct PopoverView: View {
             .accessibilityLabel("Actions for \(repository.name)")
         }
         .padding(.trailing, 6)
-        .background(focusedRepository == repository.id ? Color.accentColor.opacity(0.19) : Color.secondary.opacity(0.075),
-                    in: RoundedRectangle(cornerRadius: 7))
+        .modifier(ThemeRowBackground(selected: focusedRepository == repository.id,
+                                     base: palette.isNative ? Color.secondary.opacity(0.075) : palette.card))
         .contextMenu { repositoryActions(repository, favourite: favourite) }
     }
 
@@ -403,10 +425,10 @@ struct PopoverView: View {
             : "Choose another folder or refresh after creating a repository."
         return VStack(spacing: 9) {
             Image(systemName: unavailable && !monitor.isRefreshing ? "folder.badge.questionmark" : "folder")
-                .font(.system(size: 27, weight: .light)).foregroundStyle(.secondary)
+                .font(.system(size: 27, weight: .light)).foregroundStyle(palette.secondaryText)
                 .accessibilityHidden(true)
             Text(title).font(.headline)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(palette.secondaryText)
                 .multilineTextAlignment(.center).frame(maxWidth: 280)
             if !monitor.isRefreshing || fresh {
                 Button(action: unavailable && !fresh ? settings : addFolder) {
@@ -427,13 +449,13 @@ struct PopoverView: View {
             Image(systemName: icon).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
-                Text(message).foregroundStyle(.secondary)
+                Text(message).foregroundStyle(palette.secondaryText)
             }
             Spacer(minLength: 0)
         }
         .font(.caption)
         .padding(9)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+        .background(palette.isNative ? Color.secondary.opacity(0.075) : palette.card, in: RoundedRectangle(cornerRadius: 7))
         .padding(.horizontal, 16).padding(.bottom, 10)
         .padding(.top, monitor.repositories.isEmpty ? 10 : 0)
     }
@@ -470,19 +492,22 @@ struct PopoverView: View {
             .accessibilityLabel("Lookout actions")
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(palette.secondaryText)
     }
 }
 
 private struct RepositoryRow: View {
     let repository: Repository
     let favourite: Bool
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 7) {
-                if favourite { typeIndicator("Favourite", icon: "pin.fill") }
-                Text(repository.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if favourite {
+                    typeIndicator("Favourite", icon: "pin.fill", colour: palette.isNative ? palette.secondaryText : palette.accent)
+                }
+                Text(repository.name).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(palette.primaryText)
                 if repository.layout?.kind == .worktree {
                     typeIndicator("Linked worktree", icon: "arrow.triangle.branch")
                 } else if repository.layout?.kind == .submodule {
@@ -550,8 +575,8 @@ private struct RepositoryRow: View {
         return lines.joined(separator: "\n")
     }
 
-    private func typeIndicator(_ title: String, icon: String) -> some View {
-        Image(systemName: icon).font(.caption).foregroundStyle(.secondary)
+    private func typeIndicator(_ title: String, icon: String, colour: Color = .secondary) -> some View {
+        Image(systemName: icon).font(.caption).foregroundStyle(colour)
             .accessibilityLabel(title).help(title)
     }
 

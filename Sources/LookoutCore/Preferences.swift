@@ -11,6 +11,9 @@ public struct RefreshIntervals: Equatable, Sendable {
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    public var appearance: AppearancePreferences {
+        didSet { appearance.save(to: defaults) }
+    }
     public var diffOptions: DiffOptions {
         didSet { defaults.set(try? PropertyListEncoder().encode(diffOptions), forKey: "inspectorDiffOptions") }
     }
@@ -89,6 +92,7 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        appearance = AppearancePreferences(defaults: defaults)
         menuBarIcon = defaults.string(forKey: "menuBarIcon").flatMap(MenuBarIcon.init(rawValue:)) ?? .binoculars
         repositoryWebsites = defaults.data(forKey: "repositoryWebsites").flatMap {
             try? PropertyListDecoder().decode([SavedRepositoryWebsites].self, from: $0)

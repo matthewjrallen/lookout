@@ -40,6 +40,7 @@ struct InspectorDetailsView: View {
     let refresh: () -> Void
     let openWebsite: (URL) -> Void
 
+    @Environment(\.themePalette) private var palette
     @ViewState<InspectionDetails?> private var detail: InspectionDetails?
     @ViewState<String?> private var failure: String?
 
@@ -151,7 +152,7 @@ struct InspectorDetailsView: View {
                             }
                         }
                     }
-                    Divider()
+                    ThemeDivider()
                 }
             } else if available && failure == nil {
                 ProgressView("Reading repository details…").controlSize(.small)
@@ -205,7 +206,7 @@ struct InspectorDetailsView: View {
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundStyle(palette.primaryText)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5, content: content)
         }
     }

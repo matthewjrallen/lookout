@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Added Appearance Settings with system, light and dark modes and visual previews for Native and ten colour themes from Dockyard and Relay RSS.
+- Applied the selected palette immediately to the popover, inspector and Settings, with optional gradients and support for Reduce Transparency and Increase Contrast.
+- Kept Git status indicators and diff colours semantic. Saved appearance choices independently of existing preferences.
+
 ## 0.2.1
 
 - Choose from five live menu bar icon previews. A circular repository attention badge and distinct status symbols improve readability.
