@@ -14,6 +14,7 @@ struct PopoverView: View {
     let addFolder: () -> Void
     let settings: () -> Void
     let about: () -> Void
+    let editWebsites: (Repository) -> Void
     let inspect: (Repository) -> Void
 
     @ViewState<String> private var query = ""
@@ -249,6 +250,7 @@ struct PopoverView: View {
             .help("Inspect Repository (⌘I)")
             .accessibilityLabel("Inspect \(repository.name)")
             applicationAction(.editor, repository: repository, iconOnly: true)
+            websiteActions(repository).quickAccess
             Menu {
                 repositoryActions(repository, favourite: favourite)
             } label: {
@@ -289,8 +291,10 @@ struct PopoverView: View {
             .disabled(!canOpen(repository))
         applicationAction(.terminal, repository: repository)
         remoteAction("Open Remote Repository", repository: repository, symbol: "globe", url: { $0.webURL?.absoluteString }) {
-            if let url = URL(string: $0) { NSWorkspace.shared.open(url) }
+            if let url = URL(string: $0) { openWebsite(url) }
         }
+        Divider()
+        websiteActions(repository).menuItems
         Divider()
         Button("Copy Repository Path") { copy(repository.path, feedback: "Repository path copied") }
         remoteAction("Copy Remote URL", repository: repository, symbol: "link", url: \.copyURL) {
@@ -307,6 +311,18 @@ struct PopoverView: View {
             monitor.setPaused(repository.path, !repository.isPaused)
         }
         Button("Exclude Repository") { monitor.exclude(repository.path) }
+    }
+
+    private func websiteActions(_ repository: Repository) -> WebsiteActions {
+        WebsiteActions(websites: preferences.websites(for: repository), open: openWebsite,
+                       copy: { copy($0, feedback: $1) }, edit: { editWebsites(repository) })
+    }
+
+    private func openWebsite(_ url: URL) {
+        Task {
+            do { try await applications.openWebsite(url) }
+            catch { feedback = Feedback(message: error.localizedDescription, failure: true) }
+        }
     }
 
     @ViewBuilder private func remoteAction(_ title: String, repository: Repository, symbol: String,

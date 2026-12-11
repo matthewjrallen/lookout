@@ -50,4 +50,28 @@ struct InspectorWindowTests {
         #expect(LookoutClipboard.copy("+added\n-removed\n", to: board))
         #expect(board.string(forType: .string) == "+added\n-removed\n")
     }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_NATIVE_TEST"] == "1"))
+    func presentsOneWebsiteEditorOnTheRequestedInspector() throws {
+        _ = NSApplication.shared
+        let suite = "LookoutWebsiteEditorTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removeObject(forKey: "NSWindow Frame " + suite)
+        }
+        let preferences = Preferences(defaults: defaults)
+        let windows = InspectorWindows(monitor: Monitor(preferences: preferences), preferences: preferences,
+                                       applications: DeveloperApplications(), frameName: suite)
+        let repository = Repository(path: "/tmp/website-fixture/project")
+        let window = windows.present(repository)
+        defer { window.close() }
+        windows.editWebsites(for: repository)
+        let editor = try #require(window.attachedSheet)
+        defer { window.endSheet(editor) }
+        #expect(editor.contentView?.fittingSize.width == 460)
+        windows.editWebsites(for: repository)
+        #expect(window.attachedSheet === editor)
+        #expect(preferences.websites(for: repository) == RepositoryWebsites())
+    }
 }

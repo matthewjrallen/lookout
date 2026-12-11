@@ -109,3 +109,15 @@ The macOS suite passed with the two opt-in AppKit tests enabled. Native captures
 The local 0.2.0 build 5 DMG mounted with its release notes and Applications shortcut. Its SHA-256 and the app’s nested ad-hoc signature verified. The executable and Sparkle framework both contained Intel and Apple Silicon slices, and the app executable targeted macOS 14.0 on both architectures.
 
 A scripted Sparkle driver in a disposable 0.1.0 build 4 bundle excluded the signed loopback pre-release in stable-only mode. Enabling pre-releases offered build 5 and its signed release notes. Sparkle installed and relaunched the 0.2.0 executable. The monitored folder, refresh interval, list sort, menu bar count and update channel settings survived. Interactive checks for the popover entry points, keyboard shortcuts, VoiceOver and launching a changed file in the preferred editor remain open.
+
+## Enhancements and refinements in 0.2.1
+
+The full macOS suite passed with native AppKit tests enabled. URL tests cover localhost, ports, IPv6, invalid schemes and embedded credentials. Preferences tests cover saving, editing and clearing URLs, independent worktrees, moving a repository and retaining the selected icon. Browser fixtures cover Safari, Chrome, Firefox, a compatible custom application, rejection of an incompatible application and fallback after removal. DDEV fixtures cover project names, global and project domain and port overrides, a disabled router, unsupported values, oversized files and symlinks.
+
+Native drawings verified all five icon silhouettes, the badge and status symbols in light and dark appearances at 1× and 2×. The AppKit status item hosted the artwork at 63 × 22 points with a badge. The inspector test covered opening a single website editor sheet on the selected repository. Safari loaded both loopback links requested through System Default and through an explicit Safari choice. Chrome and Firefox were covered using selection and routing fixtures.
+
+For interactive review, use a disposable Lookout profile with monitored test repositories. Change the icon in General while the menu bar item is visible, toggle the count setting, and check zero, two-digit and capped counts. Use both website actions from the popover and the inspector, verify the copy actions, and use VoiceOver and the recorded global shortcut to check the presentation. Review the suggestion on a running DDEV project with a custom domain or router port.
+
+The 0.2.1 build 6 test DMG mounted and verified against its SHA-256. It includes the app, Applications shortcut and release notes. The app and bundled Sparkle framework have arm64 and x86_64 slices. Both app slices target macOS 14.0. The review app uses ad-hoc signing.
+
+Sparkle filtered the signed loopback pre-release in stable-only mode and offered build 6 after pre-releases were enabled. It installed over disposable build 5 and relaunched. The monitored folder, interval, menu bar count setting, sort order, inspector diff options and update channel preference survived.

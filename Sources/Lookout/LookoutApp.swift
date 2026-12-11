@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var previousApplication: NSRunningApplication?
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
+    private var menuBarArtwork: MenuBarArtwork?
     private var settingsWindow: NSWindow?
     private var aboutWindow: NSWindow?
     private lazy var inspectors = InspectorWindows(monitor: monitor, preferences: preferences, applications: applications)
@@ -37,7 +38,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installApplicationMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        item.button?.imagePosition = .imageLeading
         item.button?.action = #selector(togglePopover)
         item.button?.target = self
         popover.behavior = .transient
@@ -47,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
             settings: { [weak self] in self?.openSettings() },
             about: { [weak self] in self?.openAbout() },
+            editWebsites: { [weak self] repository in
+                self?.popover.close()
+                self?.inspectors.editWebsites(for: repository)
+            },
             inspect: { [weak self] repository in
                 self?.popover.close()
                 self?.inspectors.present(repository)
@@ -113,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func renderStatus() {
-        guard let button = statusItem?.button else { return }
+        guard let statusItem, let button = statusItem.button else { return }
         let count = monitor.summary.attention
         let refreshing = monitor.isRefreshing
         let hasUnknown = !monitor.gitAvailable || monitor.folders.contains {
@@ -123,27 +127,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 || ($0.remote.issue?.isConfiguration != true && ($0.remote.issue != nil
                     || $0.remote.divergence == nil || $0.remote.needsRemoteCheck)))
         }
-        let state = refreshing ? "checking" : count > 0 ? "attention" : hasUnknown ? "unknown" : "idle"
-        button.image = Self.menuIcon(state)
-        button.title = preferences.showCount && count > 0 ? String(count) : ""
+        let state: MenuBarPresentation.Status = refreshing ? .checking : count > 0 ? .attention : hasUnknown ? .unknown : .current
+        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, status: state, count: count,
+                                               showsCount: preferences.showCount)
+        if statusItem.length != presentation.width { statusItem.length = presentation.width }
+        if let menuBarArtwork {
+            if menuBarArtwork.presentation != presentation { menuBarArtwork.presentation = presentation }
+        } else {
+            let artwork = MenuBarArtwork(presentation: presentation)
+            artwork.frame = button.bounds
+            artwork.autoresizingMask = [.width, .height]
+            button.addSubview(artwork)
+            menuBarArtwork = artwork
+        }
         let description: String
         switch state {
-        case "checking": description = "Refreshing repositories"
-        case "attention": description = "\(count) \(count == 1 ? "repository needs" : "repositories need") attention"
-        case "unknown": description = "Some statuses are unavailable"
-        default: description = monitor.folders.isEmpty ? "Add a folder to start monitoring" : "Monitoring repositories"
+        case .checking:
+            description = count > 0 ? "Refreshing repositories. " + presentation.countDescription : "Refreshing repositories"
+        case .attention: description = presentation.countDescription
+        case .unknown: description = "Some statuses are unavailable"
+        case .current: description = monitor.folders.isEmpty ? "Add a folder to start monitoring" : "Monitoring repositories"
         }
         button.toolTip = "Lookout · " + description
         button.setAccessibilityLabel("Lookout. " + description)
-    }
-
-    static func menuIcon(_ state: String = "idle") -> NSImage? {
-        guard let url = Bundle.main.url(forResource: "Menu-\(state)", withExtension: "pdf"),
-              let image = NSImage(contentsOf: url) else {
-            return NSImage(systemSymbolName: "binoculars.fill", accessibilityDescription: "Lookout")
-        }
-        image.isTemplate = true
-        return image
     }
 
     @objc private func togglePopover() {

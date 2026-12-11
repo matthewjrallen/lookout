@@ -107,11 +107,9 @@ for pointSize in [16, 32, 128, 256, 512] {
     }
 }
 
-func drawMenu(_ context: CGContext, state: String) {
+func drawOriginalMenuIcon(_ context: CGContext) {
     let black = color(0x000000)
-    context.saveGState()
-    context.translateBy(x: state == "idle" ? 0.5 : 0, y: 0)
-    if state != "idle" { context.scaleBy(x: 0.86, y: 1) }
+    context.translateBy(x: 0.5, y: 0)
     for x in [3.4, 12.1] {
         paint(context, rounded(x, 7, 4.4, 7.0, 1.3), black)
         paint(context, rounded(x + 0.55, 14.7, 3.3, 1.35, 0.6), black)
@@ -121,37 +119,12 @@ func drawMenu(_ context: CGContext, state: String) {
         context.strokePath()
     }
     paint(context, rounded(7.0, 8.5, 5.5, 2.1, 0.7), black)
-    context.restoreGState()
-
-    switch state {
-    case "attention":
-        paint(context, rounded(18.6, 10, 1.4, 4.3, 0.6), black)
-        paint(context, ellipse(18.6, 7.7, 1.4, 1.4), black)
-    case "checking":
-        for y in [6.1, 9.0, 11.9] { paint(context, ellipse(18.2, y, 1.5, 1.5), black) }
-    case "unknown":
-        let question = CGMutablePath()
-        question.move(to: CGPoint(x: 16.9, y: 13.1))
-        question.addCurve(to: CGPoint(x: 18.9, y: 10.6), control1: CGPoint(x: 18.0, y: 15.4),
-                          control2: CGPoint(x: 22.0, y: 13.3))
-        question.addQuadCurve(to: CGPoint(x: 18.9, y: 9.7), control: CGPoint(x: 18.8, y: 10.3))
-        context.setStrokeColor(black)
-        context.setLineWidth(1.18)
-        context.setLineCap(.round)
-        context.addPath(question)
-        context.strokePath()
-        paint(context, ellipse(18.2, 7.2, 1.4, 1.4), black)
-    default:
-        break
-    }
 }
 
-for state in ["idle", "attention", "checking", "unknown"] {
-    var bounds = CGRect(x: 0, y: 0, width: state == "idle" ? 21 : 22, height: 19)
-    let url = destination.appendingPathComponent("Menu-\(state).pdf")
-    let context = CGContext(url as CFURL, mediaBox: &bounds, nil)!
-    context.beginPDFPage(nil)
-    drawMenu(context, state: state)
-    context.endPDFPage()
-    context.closePDF()
-}
+var menuBounds = CGRect(x: 0, y: 0, width: 21, height: 19)
+let menuURL = destination.appendingPathComponent("Menu-idle.pdf")
+let menuContext = CGContext(menuURL as CFURL, mediaBox: &menuBounds, nil)!
+menuContext.beginPDFPage(nil)
+drawOriginalMenuIcon(menuContext)
+menuContext.endPDFPage()
+menuContext.closePDF()

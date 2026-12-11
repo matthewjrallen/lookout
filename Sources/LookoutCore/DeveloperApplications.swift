@@ -4,9 +4,23 @@ import Observation
 public enum DeveloperApplicationKind: String, CaseIterable {
     case editor = "Code Editor"
     case terminal = "Terminal Application"
+    case browser = "Preferred Browser"
 
-    public var symbol: String { self == .editor ? "chevron.left.forwardslash.chevron.right" : "terminal" }
-    var preferenceKey: String { self == .editor ? "preferredEditor" : "preferredTerminal" }
+    public var symbol: String {
+        switch self {
+        case .editor: "chevron.left.forwardslash.chevron.right"
+        case .terminal: "terminal"
+        case .browser: "globe"
+        }
+    }
+
+    var preferenceKey: String {
+        switch self {
+        case .editor: "preferredEditor"
+        case .terminal: "preferredTerminal"
+        case .browser: "preferredBrowser"
+        }
+    }
 
     var applications: [(id: String, name: String)] {
         switch self {
@@ -33,12 +47,19 @@ public enum DeveloperApplicationKind: String, CaseIterable {
                 ("net.kovidgoyal.kitty", "Kitty"),
                 ("com.github.wez.wezterm", "WezTerm")
             ]
+        case .browser:
+            [
+                ("com.apple.Safari", "Safari"),
+                ("com.google.Chrome", "Google Chrome"),
+                ("org.mozilla.firefox", "Firefox")
+            ]
         }
     }
 
-    public var defaultName: String { applications[0].name }
+    public var defaultName: String { self == .browser ? "System Default" : applications[0].name }
 
     func launch(folder: URL, id: String, declaresFolders: Bool) -> ApplicationLaunch? {
+        guard self != .browser else { return nil }
         if self == .editor {
             return applications.contains { $0.id == id } || declaresFolders ? .open(folder) : nil
         }
@@ -79,6 +100,7 @@ public struct DeveloperApplication: Identifiable {
     public let url: URL
     public let icon: NSImage
     let declaresFolders: Bool
+    let declaresWebSchemes: Bool
 }
 
 @MainActor @Observable
@@ -92,16 +114,31 @@ public final class DeveloperApplications {
     private let defaults: UserDefaults
     private let workspace: NSWorkspace
     private let locate: (String) -> URL?
+    private let discoverBrowsers: () -> [URL]
+    private let openWebURL: (URL, URL?) async throws -> Void
     private var installed: [DeveloperApplicationKind: [DeveloperApplication]] = [:]
     private var selections: [DeveloperApplicationKind: Selection] = [:]
     private var preferred: [DeveloperApplicationKind: DeveloperApplication] = [:]
+    public private(set) var systemBrowser: DeveloperApplication?
+    private static let webProbe = URL(string: "https://example.invalid")!
 
     public convenience init() { self.init(defaults: .standard) }
 
-    init(defaults: UserDefaults, workspace: NSWorkspace = .shared, locate: ((String) -> URL?)? = nil) {
+    init(defaults: UserDefaults, workspace: NSWorkspace = .shared, locate: ((String) -> URL?)? = nil,
+         discoverBrowsers: (() -> [URL])? = nil, openWebURL: ((URL, URL?) async throws -> Void)? = nil) {
         self.defaults = defaults
         self.workspace = workspace
         self.locate = locate ?? { workspace.urlForApplication(withBundleIdentifier: $0) }
+        self.discoverBrowsers = discoverBrowsers ?? { workspace.urlsForApplications(toOpen: Self.webProbe) }
+        self.openWebURL = openWebURL ?? { url, browser in
+            if let browser {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.promptsUserIfNeeded = false
+                _ = try await workspace.open([url], withApplicationAt: browser, configuration: configuration)
+            } else if !workspace.open(url) {
+                throw LaunchError.websiteUnavailable
+            }
+        }
         for kind in DeveloperApplicationKind.allCases {
             if let data = defaults.data(forKey: kind.preferenceKey) {
                 selections[kind] = try? PropertyListDecoder().decode(Selection.self, from: data)
@@ -111,15 +148,27 @@ public final class DeveloperApplications {
     }
 
     public func refresh() {
+        systemBrowser = workspace.urlForApplication(toOpen: Self.webProbe).flatMap { application(at: $0) }
         for kind in DeveloperApplicationKind.allCases {
-            let applications = kind.applications.compactMap { candidate in
+            var applications = kind.applications.compactMap { candidate in
                 locate(candidate.id).flatMap { application(at: $0, expectedID: candidate.id, name: candidate.name) }
+            }
+            if kind == .browser {
+                for url in discoverBrowsers() {
+                    if let app = application(at: url), supports(app, as: .browser), !applications.contains(where: { $0.id == app.id }) {
+                        applications.append(app)
+                    }
+                }
             }
             let current: DeveloperApplication?
             if let selection = selections[kind] {
                 current = resolve(selection, kind: kind)
             } else {
-                current = kind == .editor ? applications.first : applications.first { $0.id == kind.applications[0].id }
+                switch kind {
+                case .editor: current = applications.first
+                case .terminal: current = applications.first { $0.id == kind.applications[0].id }
+                case .browser: current = nil
+                }
             }
             var options = applications
             if let current {
@@ -134,9 +183,17 @@ public final class DeveloperApplications {
     public func options(_ kind: DeveloperApplicationKind) -> [DeveloperApplication] { installed[kind] ?? [] }
     public func selected(_ kind: DeveloperApplicationKind) -> DeveloperApplication? { preferred[kind] }
     public func unavailableName(_ kind: DeveloperApplicationKind) -> String { selections[kind]?.name ?? kind.defaultName }
+    public var usesSystemBrowser: Bool { selections[.browser] == nil }
+
+    public func selectSystemBrowser() {
+        defaults.removeObject(forKey: DeveloperApplicationKind.browser.preferenceKey)
+        selections.removeValue(forKey: .browser)
+        refresh()
+    }
 
     public func supports(_ app: DeveloperApplication, as kind: DeveloperApplicationKind) -> Bool {
-        kind.launch(folder: URL(fileURLWithPath: "/", isDirectory: true), id: app.id, declaresFolders: app.declaresFolders) != nil
+        if kind == .browser { return app.declaresWebSchemes || kind.applications.contains { $0.id == app.id } }
+        return kind.launch(folder: URL(fileURLWithPath: "/", isDirectory: true), id: app.id, declaresFolders: app.declaresFolders) != nil
     }
 
     public func select(_ url: URL, as kind: DeveloperApplicationKind) throws {
@@ -164,6 +221,19 @@ public final class DeveloperApplications {
         } catch {
             refresh()
             throw error
+        }
+    }
+
+    public func openWebsite(_ url: URL) async throws {
+        guard let website = WebsiteURL(url.absoluteString) else { throw LaunchError.invalidWebsite }
+        let executable = preferred[.browser].flatMap { Bundle(url: $0.url)?.executableURL }
+        if !usesSystemBrowser, executable.map({ FileManager.default.isExecutableFile(atPath: $0.path) }) != true {
+            refresh()
+        }
+        do {
+            try await openWebURL(website.url, preferred[.browser]?.url)
+        } catch {
+            throw LaunchError.websiteUnavailable
         }
     }
 
@@ -263,10 +333,13 @@ public final class DeveloperApplications {
             return ($0["CFBundleTypeRole"] as? String) != "None"
                 && types.contains { $0 == "public.folder" || $0 == "public.directory" }
         }
+        let urlTypes = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        let schemes = Set(urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() })
         let displayed = FileManager.default.displayName(atPath: url.path)
         let displayName = displayed.hasSuffix(".app") ? String(displayed.dropLast(4)) : displayed
         return DeveloperApplication(id: id, name: name ?? displayName, url: url,
-            icon: workspace.icon(forFile: url.path), declaresFolders: declaresFolders)
+            icon: workspace.icon(forFile: url.path), declaresFolders: declaresFolders,
+            declaresWebSchemes: schemes.isSuperset(of: ["http", "https"]))
     }
 
     private enum LaunchError: LocalizedError {
@@ -275,21 +348,29 @@ public final class DeveloperApplications {
         case repositoryUnavailable
         case fileUnavailable
         case reservedExtension(String)
+        case invalidWebsite
+        case websiteUnavailable
 
         var errorDescription: String? {
             switch self {
             case .unavailable(let name):
                 "\(name) is unavailable. Choose an installed application in Developer Tools."
             case .unsupported(let name, let kind):
-                kind == .terminal
-                    ? "Lookout has no verified way to start \(name) in a repository folder."
-                    : "\(name) doesn’t declare support for opening folders."
+                switch kind {
+                case .terminal: "Lookout has no verified way to start \(name) in a repository folder."
+                case .editor: "\(name) doesn’t declare support for opening folders."
+                case .browser: "\(name) doesn’t declare support for opening HTTP and HTTPS URLs."
+                }
             case .reservedExtension(let name):
                 "\(name) reserves this folder’s extension for its own documents. Choose a different terminal."
             case .repositoryUnavailable:
                 "The repository folder is missing or cannot be accessed."
             case .fileUnavailable:
                 "The file is missing or cannot be accessed."
+            case .invalidWebsite:
+                "Enter a valid HTTP or HTTPS address."
+            case .websiteUnavailable:
+                "Lookout couldn’t open the website. Check the preferred browser in Developer Tools."
             }
         }
     }
