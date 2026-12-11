@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.2.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0). Version 0.2.1 is in development.
+> **Development status.** Version 0.2.0 is available as a [GitHub pre-release](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0). Version 0.2.5 is in development.
 
 ## Why Lookout?
 
@@ -115,6 +115,16 @@ When you edit the links, Lookout can suggest the standard HTTPS address for a DD
 
 Choose **Preferred Browser** in Developer Tools. It applies to project websites and Git remote links opened from Lookout. **System Default** uses the browser configured in macOS. If a selected browser becomes unavailable, Lookout uses the system browser until the saved choice is available again or you select another. Use **Other…** to choose a compatible application.
 
+## Appearance and themes in 0.2.5
+
+Open **Settings → Appearance** to choose **System**, **Light** or **Dark** and preview the colour themes. **Native** uses the macOS accent and materials. Dockyard supplies **Cinder**, **Fern**, **Tidal**, **Amethyst** and **Carbon**. Relay RSS supplies **Graphite**, **Ember**, **Phosphor**, **Glacier** and **Ultraviolet**.
+
+Themes apply immediately to the menu bar popover, repository inspector and Settings. Turn off **Gradient backgrounds** to keep the selected palette with flat surfaces. Lookout uses flat backgrounds with **Reduce Transparency** or **Increase Contrast**. Increase Contrast also uses native surfaces and stronger selection outlines. Git indicators keep their existing colours, labels and symbols.
+
+Lookout saves the theme, appearance mode and gradient preference across launches and updates. Existing profiles start with **Native** and follow the system appearance. **Restore Appearance Defaults** resets these three settings. Menu bar icon and badge controls are in **Settings → General → Menu bar**.
+
+[All themes in Light](docs/releases/screenshots/0.2.5-themes-light.png) · [All themes in Dark](docs/releases/screenshots/0.2.5-themes-dark.png) · [Appearance Settings](docs/releases/screenshots/0.2.5-appearance-light.png) · [Repository Inspector](docs/releases/screenshots/0.2.5-inspector-dark.png)
+
 ## Installation
 
 1. Open [Lookout 0.2.0 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0).
@@ -149,6 +159,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.1.0](#010--developer-workflow) | Developer workflow |
 | [0.2.0](#020--repository-inspector) | Repository inspector |
 | [0.2.1](#021--enhancements-and-refinements) | Enhancements and refinements |
+| [0.2.5](#025--appearance-and-themes) | Appearance and themes |
 | [0.3.0](#030--git-quick-actions) | Git quick actions |
 | [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
 | [0.5.0](#050--branch-intelligence) | Branch intelligence |
@@ -228,6 +239,13 @@ Provide more context without requiring a separate Git client.
 - [x] Suggest DDEV development URLs from supported configuration.
 - [x] Open project sites and remote links in a preferred browser.
 
+### 0.2.5 — Appearance and themes
+
+- [x] Preview and choose Native or a colour theme in Appearance Settings.
+- [x] Follow the system appearance or choose Light or Dark for Lookout.
+- [x] Apply the palette immediately to the popover, inspector and Settings.
+- [x] Save the theme, mode and optional gradients independently of other preferences.
+
 ### 0.3.0 — Git quick actions
 
 Introduce explicit, user-initiated Git operations with conservative safeguards.
@@ -283,7 +301,8 @@ Make the interface adaptable to different workflows.
 - [ ] Custom repository names, icons and colours.
 - [ ] Custom groups and tags.
 - [x] Alternative menu bar icon styles and optional attention counts. Delivered in 0.2.1.
-- [ ] Accessible status colours and appearance themes inspired by Dockyard.
+- [x] Appearance themes with accessibility-aware backgrounds and selection. Delivered in 0.2.5.
+- [ ] Additional accessibility options for Git status colours.
 - [ ] Per-repository monitoring intervals.
 - [ ] Compact and expanded display modes.
 - [ ] Import and export preferences without exporting credentials.

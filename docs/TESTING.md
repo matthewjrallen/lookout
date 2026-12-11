@@ -121,3 +121,16 @@ For interactive review, use a disposable Lookout profile with monitored test rep
 The 0.2.1 build 6 test DMG mounted and verified against its SHA-256. It includes the app, Applications shortcut and release notes. The app and bundled Sparkle framework have arm64 and x86_64 slices. Both app slices target macOS 14.0. The review app uses ad-hoc signing.
 
 Sparkle filtered the signed loopback pre-release in stable-only mode and offered build 6 after pre-releases were enabled. It installed over disposable build 5 and relaunched. The monitored folder, interval, menu bar count setting, sort order, inspector diff options and update channel preference survived.
+
+## Appearance and themes in 0.2.5
+
+`scripts/test.sh` covers unique theme identifiers, complete semantic tokens, text contrast for colour themes, gradient suppression, persistence, invalid values and a profile from an earlier version. Run with `LOOKOUT_NATIVE_TEST=1` in a logged-in session to test live AppKit appearance changes on already-open windows.
+
+For visual review, use temporary repositories with a selected changed file, local bare remotes, incoming and outgoing commits and a repository that needs attention.
+
+- Review all themes in Light and Dark in Settings, the popover and the inspector. Check selected and hovered rows, search and filters, favourites, file and commit lists, diff readability, empty and error states, and the attention badge.
+- Switch theme and mode with an inspector open. Check that search, selection, keyboard focus and loaded content persist. Switch to System and change macOS appearance and the system accent with Native selected.
+- Turn off gradients, then verify Reduce Transparency and Increase Contrast independently. Check selection outlines, keyboard navigation and VoiceOver labels.
+- Relaunch with a custom appearance. Verify Restore Appearance Defaults and confirm that folders, icon and badge, shortcuts, Git tools and the Sparkle update channel keep their saved values.
+
+The release review captured the popover, Appearance Settings and the inspector’s selected-file diff in each of the 22 theme and appearance combinations on Apple Silicon. The [light gallery](releases/screenshots/0.2.5-themes-light.png) and [dark gallery](releases/screenshots/0.2.5-themes-dark.png) use disposable repositories with clean, modified, incoming and outgoing states. The repository-list, inspector and monitoring benchmarks passed. The signed loopback Sparkle feed excluded the pre-release in stable-only mode, then installed and relaunched build 7 from build 6 with the monitored folder, refresh interval, menu bar settings and channel intact.

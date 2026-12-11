@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
+    @Environment(\.themePalette) private var palette
     let monitor: Monitor
     let updates: Updates
     let login: LoginRegistration
@@ -15,6 +16,8 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
+            AppearanceSettings(preferences: preferences)
+                .tabItem { Label("Appearance", systemImage: "paintpalette") }
             folders.tabItem { Label("Monitored Folders", systemImage: "folder") }
             ExclusionsSettings(preferences: preferences, monitor: monitor)
                 .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }
@@ -26,6 +29,8 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 860, height: 470)
+        .scrollContentBackground(palette.usesNativeSurface ? .automatic : .hidden)
+        .background { ThemeBackground(palette: palette, transparentNative: true) }
         .onChange(of: preferences.filesystemMonitoring) { monitor.filesystemMonitoringChanged() }
         .onChange(of: preferences.intervals) { monitor.intervalsChanged() }
     }

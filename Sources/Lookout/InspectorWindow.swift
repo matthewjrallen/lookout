@@ -42,11 +42,13 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         let parent = present(repository)
         guard parent.attachedSheet == nil else { return }
         let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
-        sheet.contentViewController = NSHostingController(rootView: WebsiteEditor(
-            repository: repository, preferences: preferences, close: { [weak parent, weak sheet] in
-                if let sheet { parent?.endSheet(sheet) }
-            }
-        ))
+        sheet.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
+            WebsiteEditor(
+                repository: repository, preferences: preferences, close: { [weak parent, weak sheet] in
+                    if let sheet { parent?.endSheet(sheet) }
+                }
+            )
+        })
         parent.beginSheet(sheet)
     }
 
@@ -54,7 +56,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         let view = InspectorView(initial: repository, monitor: monitor, preferences: preferences,
                                  applications: applications, inspector: inspector,
                                  editWebsites: { [weak self] in self?.editWebsites(for: $0) })
-        let host = NSHostingController(rootView: view)
+        let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -95,6 +97,7 @@ struct InspectorView: View {
     let inspector: RepositoryInspector
     let editWebsites: (Repository) -> Void
 
+    @Environment(\.themePalette) private var palette
     @ViewState<Section> private var section = .changes
     @ViewState<Int> private var reload = 0
     @ViewState<String?> private var feedback: String?
@@ -125,7 +128,7 @@ struct InspectorView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            ThemeDivider()
             Group {
                 if section == .details {
                     InspectorDetailsView(repository: repository, monitor: monitor, preferences: preferences,
@@ -147,12 +150,12 @@ struct InspectorView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let feedback {
-                Divider()
+                ThemeDivider()
                 Label(feedback, systemImage: "checkmark.circle")
                     .font(.caption).foregroundStyle(.secondary).padding(7)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background { ThemeBackground(palette: palette) }
         .alert("Couldn’t Open Item", isPresented: Binding(get: { actionError != nil }, set: {
             if !$0 { actionError = nil }
         })) {
@@ -173,7 +176,8 @@ struct InspectorView: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(repository.name).font(.title2.weight(.semibold)).lineLimit(1)
-                    Text(repository.path).font(.callout).foregroundStyle(.secondary)
+                        .foregroundStyle(palette.primaryText)
+                    Text(repository.path).font(.callout).foregroundStyle(palette.secondaryText)
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         .help(repository.path)
                         .contextMenu { Button("Copy Repository Path") { copy(repository.path, "Repository path copied") } }
@@ -284,7 +288,7 @@ struct InspectorView: View {
 
     private func summary(_ label: String, _ value: String, copyValue: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(palette.secondaryText)
             Text(value).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 .help(value)
         }

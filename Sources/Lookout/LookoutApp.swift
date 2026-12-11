@@ -42,20 +42,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.target = self
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: PopoverView(
-            monitor: monitor, updates: updates, preferences: preferences, applications: applications,
-            keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
-            settings: { [weak self] in self?.openSettings() },
-            about: { [weak self] in self?.openAbout() },
-            editWebsites: { [weak self] repository in
-                self?.popover.close()
-                self?.inspectors.editWebsites(for: repository)
-            },
-            inspect: { [weak self] repository in
-                self?.popover.close()
-                self?.inspectors.present(repository)
-            }
-        ))
+        popover.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
+            PopoverView(
+                monitor: monitor, updates: updates, preferences: preferences, applications: applications,
+                keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
+                settings: { [weak self] in self?.openSettings() },
+                about: { [weak self] in self?.openAbout() },
+                editWebsites: { [weak self] repository in
+                    self?.popover.close()
+                    self?.inspectors.editWebsites(for: repository)
+                },
+                inspect: { [weak self] repository in
+                    self?.popover.close()
+                    self?.inspectors.present(repository)
+                }
+            )
+        })
         updates.bringForward = { [weak self] in
             self?.popover.close()
             NSApp.activate()
@@ -226,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeWindow<Content: View>(_ title: String, view: Content) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: ThemedScene(preferences: preferences) { view }))
         window.styleMask = [.titled, .closable]
         window.title = title
         window.isReleasedWhenClosed = false

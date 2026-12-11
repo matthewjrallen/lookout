@@ -10,6 +10,7 @@ struct InspectorChangesView: View {
     let open: (InspectedFile, Bool) -> Void
     let changedCount: (Int, Date?) -> Void
 
+    @Environment(\.themePalette) private var palette
     @ViewState<[InspectedFile]> private var files = []
     @ViewState<InspectedFile.ID?> private var selection: InspectedFile.ID?
     @ViewState<String> private var search = ""
@@ -27,18 +28,21 @@ struct InspectorChangesView: View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack(spacing: 5) {
-                    Button { focusSearch = true } label: { Image(systemName: "magnifyingglass") }
-                        .buttonStyle(.borderless).keyboardShortcut("f", modifiers: .command)
-                        .help("Focus Search (⌘F)").accessibilityLabel("Focus Changed File Search")
+                    Button { focusSearch = true } label: {
+                        Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.borderless).keyboardShortcut("f", modifiers: .command)
+                    .help("Focus Search (⌘F)").accessibilityLabel("Focus Changed File Search")
                     TextField("Search Changed Files", text: $search)
                         .textFieldStyle(.roundedBorder).focused($focusSearch)
                         .accessibilityLabel("Search Changed Files")
                 }
                 .padding(9)
-                Divider()
+                ThemeDivider()
                 browser
             }
-            .frame(minWidth: 220, idealWidth: 285, maxWidth: 345)
+            .frame(minWidth: 220, idealWidth: 285, maxWidth: 345, maxHeight: .infinity)
+            .background(palette.usesNativeSurface ? .clear : palette.secondaryBackground)
             diff.frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: Request(checkedAt: repository.localCheckedAt, reload: reload)) {
@@ -83,6 +87,7 @@ struct InspectorChangesView: View {
                             if !collapsed.contains(section) {
                                 ForEach(group) { file in
                                     fileRow(file).tag(file.id).contextMenu { fileActions(file) }
+                                        .modifier(InspectorRowBackground(selected: selection == file.id))
                                 }
                             }
                         } header: {
@@ -100,6 +105,7 @@ struct InspectorChangesView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(palette.usesNativeSurface ? .automatic : .hidden)
             .accessibilityLabel("Changed Files")
         }
     }
@@ -115,7 +121,7 @@ struct InspectorChangesView: View {
                         .fixedSize()
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                Divider()
+                ThemeDivider()
                 InspectorPatchView(source: .file(file.id, code: file.code, original: file.original), options: options,
                                    reload: reload, checkedAt: repository.localCheckedAt,
                                    heading: "\(file.section.rawValue) · \(file.change)",
