@@ -142,3 +142,7 @@ Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --filter MenuBarAppearanceTests` in a
 For a packaged-app check, add five disposable repositories in Settings and make one untracked change in each. With the popover closed, remove and restore those changes to check that the badge disappears and returns automatically. Change each icon in **Settings → General** and compare the preview with the live status item. Toggle **Show repository attention count** while the five repositories still need attention.
 
 The [0.2.5 menu bar](releases/screenshots/0.2.6-menu-bar-before.png) and [0.2.6 menu bar](releases/screenshots/0.2.6-menu-bar-after.png) screenshots show five repositories needing attention at native Retina scale.
+
+## Attention badge refinement in 0.2.7
+
+The menu bar drawing test also checks the 12-point badge, padding and visual centring of the count at 1× and 2×. The [0.2.6 baseline](releases/screenshots/0.2.7-attention-badge-before.png) and [0.2.7 review build](releases/screenshots/0.2.7-attention-badge-after.png) show the Git Branch icon with two repositories needing attention at native Retina scale.

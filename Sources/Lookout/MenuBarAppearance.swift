@@ -1,13 +1,14 @@
 import AppKit
+import CoreText
 import LookoutCore
 import SwiftUI
 
 struct MenuBarPresentation: Equatable {
     static let iconSize: CGFloat = 18
     static let inset: CGFloat = 3
-    static let badgeOrigin: CGFloat = 15
-    static let badgeDiameter: CGFloat = 10
-    static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .bold)
+    static let badgeOrigin: CGFloat = 14
+    static let badgeDiameter: CGFloat = 12
+    static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
 
     let icon: MenuBarIcon
     let count: Int
@@ -60,17 +61,25 @@ final class MenuBarArtwork: NSView {
             drawGlyph(icon, in: NSRect(x: start + MenuBarPresentation.inset, y: centre - size / 2,
                                       width: size, height: size))
         }
-        guard let badge = presentation.badge else { return }
-        let count = NSAttributedString(string: badge, attributes: [.font: MenuBarPresentation.badgeFont,
-                                                                  .foregroundColor: NSColor.white])
-        let size = count.size()
+        guard let badge = presentation.badge, let context = NSGraphicsContext.current?.cgContext else { return }
         // Keep the overlap fixed as the badge grows to accommodate more digits.
         let diameter = MenuBarPresentation.badgeDiameter
-        let badgeFrame = NSRect(x: start + MenuBarPresentation.badgeOrigin, y: centre - diameter,
+        let badgeFrame = NSRect(x: start + MenuBarPresentation.badgeOrigin, y: centre - 10,
                                 width: presentation.badgeWidth, height: diameter)
         NSColor(srgbRed: 0.73, green: 0.09, blue: 0.19, alpha: 1).setFill()
         NSBezierPath(roundedRect: badgeFrame, xRadius: diameter / 2, yRadius: diameter / 2).fill()
-        count.draw(at: NSPoint(x: badgeFrame.midX - size.width / 2, y: badgeFrame.midY - size.height / 2))
+
+        let count = NSAttributedString(string: badge, attributes: [
+            .font: MenuBarPresentation.badgeFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): NSColor.white.cgColor
+        ])
+        let line = CTLineCreateWithAttributedString(count)
+        let glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        context.saveGState()
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: badgeFrame.midX - glyphs.midX, y: badgeFrame.midY - glyphs.midY)
+        CTLineDraw(line, context)
+        context.restoreGState()
     }
 
     func iconImage() -> NSImage? {

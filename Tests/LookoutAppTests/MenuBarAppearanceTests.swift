@@ -22,7 +22,9 @@ struct MenuBarAppearanceTests {
         #expect(display(100).width == display(144).width)
         #expect(display(0).width == display(7, visible: false).width)
         #expect(display(0).width == 24)
-        #expect(display(144).width < 40)
+        #expect(display(1).badgeWidth == 12)
+        #expect(display(1).width == 29)
+        #expect(display(144).width <= 42)
         #expect(display(144).countDescription == "144 repositories need attention")
     }
 
@@ -57,15 +59,21 @@ struct MenuBarAppearanceTests {
         let right = try #require(red.map(\.x).max())
         let top = try #require(red.map(\.y).min())
         let bottom = try #require(red.map(\.y).max())
-        #expect(left == 15 * scale)
+        #expect(left == 14 * scale)
         #expect(right == bitmap.pixelsWide - 3 * scale - 1)
-        #expect(top == 11 * scale && bottom == 21 * scale - 1)
+        #expect(top == 9 * scale && bottom == 21 * scale - 1)
         #expect(red.contains { $0.x < 21 * scale && $0.y < 20 * scale })
-        #expect(pixels.contains {
+        let glyph = pixels.filter {
             (left + 2 * scale...right - 2 * scale).contains($0.x)
                 && (top + 2 * scale...bottom - 2 * scale).contains($0.y)
                 && $0.green > 170 && $0.alpha > 127
-        })
+        }
+        let glyphLeft = try #require(glyph.map(\.x).min())
+        let glyphRight = try #require(glyph.map(\.x).max())
+        let glyphTop = try #require(glyph.map(\.y).min())
+        let glyphBottom = try #require(glyph.map(\.y).max())
+        #expect(abs(glyphLeft + glyphRight - left - right) <= 2 * scale)
+        #expect(abs(glyphTop + glyphBottom - top - bottom) <= 2 * scale)
     }
 
     private func render(_ presentation: MenuBarPresentation, appearance: NSAppearance.Name,

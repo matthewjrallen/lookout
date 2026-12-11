@@ -50,7 +50,7 @@ The history and comparison lists use immutable commit IDs from the monitor’s s
 
 ## Menu bar appearance and project websites
 
-AppKit draws the symbol, status and scaled attention badge on the existing status item. The artwork leaves hit testing and accessibility with the status button. Settings uses the same drawing code for previews. The appearance preference changes the status item through observation, while the monitor remains the source of unique repository counts.
+AppKit draws the selected icon and its overlaid attention badge on the existing status item. The artwork leaves hit testing and accessibility with the status button. Settings uses the same drawing code for previews. The appearance preference changes the status item through observation, while the monitor remains the source of unique repository counts.
 
 Project websites use the same path and per-working-tree identity as favourites. The two optional addresses are validated as HTTP or HTTPS without embedded authentication. The browser setting reuses native application discovery and bookmarks. LaunchServices handles opening validated URLs, with the system default as a fallback for an unavailable selection.
 
