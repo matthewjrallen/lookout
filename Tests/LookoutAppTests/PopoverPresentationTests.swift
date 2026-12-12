@@ -31,17 +31,22 @@ struct PopoverPresentationTests {
             #expect(presentation.popover.contentViewController?.view.window?.isKeyWindow == true)
         }
         defer { observation.cancel() }
+        var presentations = 0
+        let presentationObservation = keyboard.presented.sink { presentations += 1 }
+        defer { presentationObservation.cancel() }
 
         presentation.toggle(relativeTo: anchor)
         #expect(activationRequests == 1)
         try #require(presentation.popover.isShown, "The first click must show the popover without an activation notification.")
         #expect(keyboardOpenings == 0)
+        #expect(presentations == 1)
         presentation.toggle(relativeTo: anchor)
         try await until("closing before activation") { !presentation.popover.isShown }
         applicationActive = true
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
         #expect(!presentation.popover.isShown)
         #expect(keyboardOpenings == 0)
+        #expect(presentations == 1)
 
         for cycle in 0..<20 {
             applicationActive = cycle.isMultiple(of: 2)
@@ -50,6 +55,7 @@ struct PopoverPresentationTests {
             presentation.toggle(relativeTo: anchor)
             try #require(presentation.popover.isShown, Comment(rawValue: "opening \(cycle)"))
             #expect(activationRequests == expectedRequests)
+            #expect(presentations == cycle + 2)
             applicationActive = true
             for _ in 0..<2 {
                 NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)

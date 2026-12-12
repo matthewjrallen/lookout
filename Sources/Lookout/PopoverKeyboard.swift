@@ -34,5 +34,6 @@ enum PopoverKey {
 @MainActor
 final class PopoverKeyboard {
     let keys = PassthroughSubject<PopoverKey, Never>()
+    let presented = PassthroughSubject<Void, Never>()
     let opened = PassthroughSubject<Void, Never>()
 }

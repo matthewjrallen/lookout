@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.3.2 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.3.5 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -105,13 +105,15 @@ Search by name, path, branch, remote or monitored folder. Filter by status or fa
 
 Recent Activity uses observed changes in the working-tree status or branch, with the latest local commit time as a fallback. Recent Local Commit uses the current HEAD commit date. Lookout uses cached monitoring data for the list and keeps worktrees as separate entries.
 
+The checked-out branch appears beside the repository name, above Git status and counts. Hover over the branch to see its full name. Click the name, branch or status area to show or hide the row’s toolbar for the editor, terminal, Finder, remote repository, Copy and More. The information button and eligible Git shortcut work in either state. With the summary button focused, Space toggles the toolbar.
+
 ### Keyboard shortcuts
 
 Record **Toggle Lookout** in **Settings → Keyboard Shortcuts** to open or close Lookout from another app. It starts unassigned and supports Hyperkey combinations such as ⌃⌥⇧⌘L. Clear it from the same settings. In the popover, use ↑ and ↓ to select a repository, Return to open the editor, ⌘Return to open Finder, and ⌥Return to open the terminal. ⌘L focuses search. Esc clears search, then closes the popover when pressed again. Control automatic search focus in **Settings → General**.
 
 ## Repository inspector in 0.2.0
 
-Click the information button in a repository row, choose **Inspect Repository** from its context menu, or double-click its name. With the row selected, Command–I opens the inspector and Return opens your editor. Lookout reuses the window for that repository, restores the inspector frame and continues monitoring in the background.
+Click the information button in a repository row or choose **Inspect Repository** from More or the context menu. With the row selected, Command–I opens the inspector and Return opens your editor. Lookout reuses the window for that repository, restores the inspector frame and continues monitoring in the background.
 
 - **Changes** separates staged, unstaged, untracked and conflicted files. A file can appear under both Staged and Unstaged. Search by name or relative path and use the section headers to collapse groups. Select a file for its unified diff. The file menu copies paths, opens an existing file in your preferred editor or reveals it in Finder.
 - **History** loads 50 commits at a time from HEAD. Select a commit to see its full message, author and committer, parents, changed files and diff. Merge diffs and changed files compare with the first parent.
@@ -179,6 +181,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.2.5](#025--appearance-and-themes) | Appearance and themes |
 | [0.2.6](#026--menu-bar-refinements) | Menu bar refinements |
 | [0.3.0](#030--git-quick-actions) | Git quick actions |
+| [0.3.5](#035--repository-row-redesign) | Repository row redesign |
 | [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
 | [0.5.0](#050--branch-intelligence) | Branch intelligence |
 | [0.6.0](#060--github-integration) | GitHub integration |
@@ -282,6 +285,12 @@ Introduce explicit, user-initiated Git operations with conservative safeguards.
 - [x] Refresh repository status after each operation.
 
 No automatic pulls or pushes, force pushes, hard resets or automatic discarding of changes.
+
+### 0.3.5 — Repository row redesign
+
+- [x] Keep the branch beside the repository name and show status and counts below.
+- [x] Expand one row at a time for developer tools, clipboard actions and the full repository menu.
+- [x] Keep Inspector and contextual Git controls available in collapsed rows.
 
 ### 0.4.0 — Notifications and reminders
 
