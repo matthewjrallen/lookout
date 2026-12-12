@@ -68,6 +68,7 @@ public struct RemoteStatus: Codable, Equatable, Sendable {
     public internal(set) var attemptedAt: Date?
     public var issue: CheckIssue?
     var comparisonCommit: String?
+    var incomingCommitIDs: [String]?
     var trackingCommit: String?
     public internal(set) var retryAfter: Date?
     var failureCount = 0
@@ -103,6 +104,9 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
     public init(path: String) { self.path = path }
 
     public var id: String { path }
+    public var notificationID: String {
+        notificationFingerprint(identity.map { "identity:" + $0 } ?? "path:" + path)
+    }
     public var name: String { URL(fileURLWithPath: path).lastPathComponent }
     public var needsAttention: Bool {
         !isPaused && !isUnavailable && localIssue != .folderUnavailable && (tree?.isClean == false || (remote.divergence?.ahead ?? 0) > 0

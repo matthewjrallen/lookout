@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 public protocol RepositoryChecking: Sendable {
     var isGitAvailable: Bool { get }
@@ -171,10 +172,13 @@ public struct GitClient: IndependentRemoteChecking {
             }
             if let commit = result.remote.comparisonCommit {
                 if previousComparison != commit || repository.tree?.head != tree.head || result.remote.divergence == nil {
-                    result.remote.divergence = await compare(executable, path, head, commit)
+                    let comparison = await monitoredComparison(executable, path, head, commit)
+                    result.remote.divergence = comparison?.divergence
+                    result.remote.incomingCommitIDs = comparison?.incoming
                 }
             } else {
                 result.remote.divergence = nil
+                result.remote.incomingCommitIDs = nil
             }
         }
         if fetch, let observation = await observeRemote(result, force: force, batch: batch),
@@ -219,7 +223,11 @@ public struct GitClient: IndependentRemoteChecking {
             remote.trackingCommit = tracking
             remote.comparisonCommit = remote.comparisonIsLocal ? tracking : commit
             if let reference = remote.comparisonCommit {
-                remote.divergence = await compare(executable, repository.path, head, reference)
+                if reference != repository.remote.comparisonCommit || remote.divergence == nil || remote.incomingCommitIDs == nil {
+                    let comparison = await monitoredComparison(executable, repository.path, head, reference)
+                    remote.divergence = comparison?.divergence
+                    remote.incomingCommitIDs = comparison?.incoming
+                }
             }
             remote.checkedAt = observation.checkedAt
             remote.issue = remote.divergence == nil ? .upstreamUnavailable : nil
@@ -360,6 +368,20 @@ public struct GitClient: IndependentRemoteChecking {
         return Divergence(ahead: ahead, behind: behind)
     }
 
+    func monitoredComparison(_ executable: String, _ path: String, _ head: String, _ commit: String)
+        async -> (divergence: Divergence, incoming: [String])? {
+        // Stream the existing comparison. Keep exact counts and a bounded sample of incoming object IDs.
+        let comparison = OSAllocatedUnfairLock(initialState: ComparisonOutput())
+        let result = await run(executable, path, ["rev-list", "--left-right", "\(head)...\(commit)", "--"]) { bytes in
+            comparison.withLock { $0.consume(bytes) }
+        }
+        guard result.code == 0 else { return nil }
+        return comparison.withLock { result in
+            guard result.line.isEmpty else { return nil }
+            return (Divergence(ahead: result.ahead, behind: result.behind), result.incoming)
+        }
+    }
+
     func classify(_ result: CommandResult) -> CheckIssue {
         if result.expired { return .timedOut }
         let message = String(decoding: result.error, as: UTF8.self).lowercased()
@@ -390,7 +412,8 @@ public struct GitClient: IndependentRemoteChecking {
 
     func run(
         _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false,
-        inspection: Bool = false, literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024
+        inspection: Bool = false, literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024,
+        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil
     ) async -> CommandResult {
         guard !Task.isCancelled else { return CommandResult(code: -1, output: Data(), error: Data(), expired: false) }
         var environment = ProcessInfo.processInfo.environment
@@ -422,7 +445,7 @@ public struct GitClient: IndependentRemoteChecking {
         let result = await ProcessRunner.run(
             executable, ["--no-optional-locks", "--no-pager", "-C", path] + arguments,
             environment: environment, timeout: network ? remoteTimeout : localTimeout,
-            literalPaths: literalPaths, outputLimit: outputLimit
+            literalPaths: literalPaths, outputLimit: outputLimit, consumeOutput: consumeOutput
         )
         if network { await networkSlots.release() }
         return result
@@ -436,5 +459,30 @@ public struct GitClient: IndependentRemoteChecking {
         // /usr/bin/git can request installation of Apple's tools when launched from the background.
         return search.filter { $0 != "/usr/bin" && $0.hasPrefix("/") }.map { $0 + "/git" }
             .first(where: FileManager.default.isExecutableFile(atPath:))
+    }
+}
+
+
+private struct ComparisonOutput: Sendable {
+    var ahead = 0
+    var behind = 0
+    var incoming: [String] = []
+    var line: [UInt8] = []
+
+    mutating func consume(_ bytes: ArraySlice<UInt8>) {
+        var start = bytes.startIndex
+        while let end = bytes[start...].firstIndex(of: 10) {
+            line.append(contentsOf: bytes[start..<end])
+            switch line.first {
+            case 60: ahead += 1
+            case 62:
+                behind += 1
+                if incoming.count < 128 { incoming.append(String(decoding: line.dropFirst(), as: UTF8.self)) }
+            default: break
+            }
+            line.removeAll(keepingCapacity: true)
+            start = bytes.index(after: end)
+        }
+        line.append(contentsOf: bytes[start...])
     }
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.0
+
+- Added opt-in macOS alerts for new incoming commits and configurable reminders for unpushed commits and uncommitted changes.
+- Added an end-of-day summary with configurable days, time and conditions, plus working hours and quiet periods.
+- Added per-repository notification overrides, muting, snoozing and a bounded local history of requests submitted to macOS.
+- Added notification actions to inspect a repository, open the preferred editor or snooze. The summary notification opens its detailed report.
+- Added a resizable standalone Lookout window with a Dock icon, redocking, startup preferences and shared repository state.
+
 ## 0.3.5
 
 - Moved the current Git branch beside the repository name, above status and counts. Long branch names show their full text in a tooltip.

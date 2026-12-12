@@ -36,4 +36,12 @@ final class PopoverKeyboard {
     let keys = PassthroughSubject<PopoverKey, Never>()
     let presented = PassthroughSubject<Void, Never>()
     let opened = PassthroughSubject<Void, Never>()
+
+    func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        guard window.isKeyWindow, event.window === window,
+              (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
+              let key = PopoverKey(event: event) else { return event }
+        if !event.isARepeat || key == .previous || key == .next { keys.send(key) }
+        return nil
+    }
 }

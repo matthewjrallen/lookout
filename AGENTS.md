@@ -44,6 +44,8 @@ Never commit or push changes directly to `main`. Never force-push `main`, delete
 ## Development standards
 
 - Maintain native macOS design, light/dark appearance, accessibility and keyboard usability.
+- Keep the menu bar and standalone window on the same repository interface and services. Closing the main window returns Lookout to accessory mode while monitoring continues. Only explicit redocking reopens the popover. Secondary window closure leaves the main presentation mode in place.
+- Notification permissions require explicit opt-in. Base notifications on the existing monitor and keep their actions limited to navigation, opening the preferred editor and snoozing.
 - Prefer Apple frameworks and minimal dependencies. Preserve existing dependency pins unless changes are justified.
 - Keep the menu bar app responsive; run Git commands and network operations away from the main thread, with cancellation, timeouts and bounded concurrency.
 - Preserve user preferences, monitored folders, backwards compatibility and the bundle identifier across updates.

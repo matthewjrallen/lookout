@@ -126,6 +126,7 @@ extension EnvironmentValues {
 
 struct ThemedScene<Content: View>: View {
     let preferences: Preferences
+    var blendsTitleBar = false
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -139,7 +140,11 @@ struct ThemedScene<Content: View>: View {
         content
             .tint(palette.accentTint)
             .environment(\.themePalette, palette)
-            .background { WindowAppearance(mode: appearance.mode).allowsHitTesting(false).accessibilityHidden(true) }
+            .background {
+                WindowAppearance(mode: appearance.mode, blendsTitleBar: blendsTitleBar,
+                                 titleBarColour: palette.usesNativeSurface ? nil : NSColor(palette.gradientStart))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 }
 
@@ -155,16 +160,22 @@ extension AppearanceMode {
 
 private struct WindowAppearance: NSViewRepresentable {
     let mode: AppearanceMode
+    let blendsTitleBar: Bool
+    let titleBarColour: NSColor?
 
     func makeNSView(context: Context) -> AppearanceView { AppearanceView() }
 
     func updateNSView(_ view: AppearanceView, context: Context) {
         view.mode = mode
+        view.blendsTitleBar = blendsTitleBar
+        view.titleBarColour = titleBarColour
         view.applyAppearance()
     }
 
     final class AppearanceView: NSView {
         var mode: AppearanceMode = .system
+        var blendsTitleBar = false
+        var titleBarColour: NSColor?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -175,6 +186,11 @@ private struct WindowAppearance: NSViewRepresentable {
             guard let window else { return }
             let appearance = mode.windowAppearance
             if window.appearance?.name != appearance?.name { window.appearance = appearance }
+            if blendsTitleBar {
+                window.titlebarAppearsTransparent = titleBarColour != nil
+                let colour = titleBarColour ?? .windowBackgroundColor
+                if window.backgroundColor != colour { window.backgroundColor = colour }
+            }
         }
     }
 }

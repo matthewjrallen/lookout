@@ -202,3 +202,28 @@ For a packaged-app check, open Lookout from the menu bar with another app frontm
 The review captures show the [previous row](releases/screenshots/0.3.5-before.png), [incoming and synchronised rows](releases/screenshots/0.3.5-collapsed-light.png), the expanded toolbar in [light](releases/screenshots/0.3.5-expanded-light.png) and [dark](releases/screenshots/0.3.5-expanded-dark.png), and a [long branch name](releases/screenshots/0.3.5-long-branch-dark.png). The native test window hosts the production popover content.
 
 On Apple Silicon, the ad-hoc signed build 13 DMG verified and mounted. The app and Sparkle framework include arm64 and x86_64, and both app slices target macOS 14. The signed loopback feed excluded build 13 in stable-only mode, then verified the notes and archive, installed the pre-release and relaunched it over build 12. The monitored folder, interval, icon, count visibility, search focus, shortcut and update channel persisted.
+
+## Notifications and standalone presentation in 0.4.0
+
+The rules tests inject time and calendars to check commit identity, baseline and restart behaviour, failed or stale checks, outgoing and dirty episodes, snooze, overrides, overnight hours, daylight saving, summary overlap and the local-day grace period. A temporary repository and local bare remote check the monitored object IDs and outgoing reconciliation after an external push. The app service tests check permission requests, action routing, history retention and persistence independently of Notification Centre.
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel` in a logged-in macOS session. The native presentation test uses AppKit windows and performs 20 popover to standalone handoffs. It checks regular and accessory policies, window reuse, preserved filters and search, toolbar routing, ordinary closure and frame restoration. To save captures of disposable fixtures, set `LOOKOUT_SCREENSHOT_DIR` to an existing directory.
+
+Review the packaged app using temporary working repositories and a local bare remote. Open Lookout through its menu bar icon and check that opening Notifications Settings leaves permission unchanged. Enable Lookout notifications and send a test. Verify the macOS alert, click an incoming alert to open the correct Inspector, and try Snooze for 1 Hour and the preferred editor action. Use a one-minute custom delay to test dirty and outgoing reminders, resolve one condition while snoozed, and verify the other resumes once a permitted working period starts. Preview a summary, then schedule one for the current day and verify one delivery across an app restart. Restore normal timings after testing.
+
+Undock and redock the packaged app repeatedly with another app active. Check the Dock icon, Command–Tab, minimise and menu bar restoration, closing a secondary window, Command–W, the global shortcut and state preservation. Check a display change, Mission Control, Stage Manager, Spaces, startup at login and theme and accessibility settings where available. Native test fixtures exercise AppKit but cannot simulate all system interactions or confirm macOS displayed a banner.
+
+Verify a local review DMG and the unchanged Sparkle settings with the packaged-application and upgrade checks above. The production feed remains subject to the post-merge release workflow.
+
+
+### 0.4.0 review results
+
+A disposable copy of the final package requested and received macOS notification permission. The test notification, scheduled summary, incoming changes and both one-minute reminders reached the macOS delivery service. Snoozing Field Notes deferred its requests while Trail Guide submitted an incoming alert. Ending the snooze released the still-current alerts. The notification history retained six submissions without duplicates after relaunch. The timing and working hours were restored to their defaults.
+
+The packaged review copy completed 20 dock and undock cycles with an expanded repository row and snooze indicator. Closing the Settings and summary windows left the standalone main window in place. AppKit tests cover normal main-window closure, frame restoration, and appearance and popover regressions. The combined native run stopped in the Inspector suite. The affected Inspector test passed when run separately.
+
+The review app has a separate bundle identifier so its preferences and notification authorisation stay independent of the installed Lookout. The production-identifier bundle passed signature and metadata validation. The desktop session shared the display, which restricted notification presentation. An on-screen banner capture and a click from Notification Centre into the Inspector remain open. Multiple displays, Stage Manager, Spaces and a login-item launch also remain unverified.
+
+[Notifications Settings](releases/screenshots/0.4.0-notifications-settings.png) · [Menu bar popover](releases/screenshots/0.4.0-menu-bar.png) · [Standalone window](releases/screenshots/0.4.0-standalone.png). These screenshots show native views with disposable fixtures.
+
+The ad-hoc signed universal review DMG passed checksum, read-only mount and strict bundle-signature checks. It includes the Applications shortcut and release notes. The app and Sparkle framework include arm64 and x86_64 slices, and both app slices target macOS 14. The signed loopback feed excluded build 14 in stable-only mode, then verified the release notes and update, installed build 14 over build 13 and relaunched. Monitored folders, refresh timing, menu bar preferences, the shortcut and the update channel survived.

@@ -7,7 +7,7 @@ public final class Monitor {
     public private(set) var repositories: [Repository] = []
     public private(set) var excludedAvailability: [String: Bool] = [:]
     public var isRefreshing: Bool { localRefreshing || remoteRefreshing }
-    private var localRefreshing = false
+    public private(set) var localRefreshing = false
     private var remoteRefreshing = false
     public private(set) var gitAvailable = true
     public private(set) var checkedCount = 0
@@ -93,7 +93,7 @@ public final class Monitor {
         return repository
     }
 
-    private func operationIsActive(_ repository: Repository) -> Bool {
+    public func operationIsActive(_ repository: Repository) -> Bool {
         operationPaths.contains(repository.path) ||
             repository.layout.map { operationDirectories.contains($0.commonDirectory) } == true
     }

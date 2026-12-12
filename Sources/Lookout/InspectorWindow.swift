@@ -22,12 +22,13 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     private let gitOperations: GitOperationQueue?
     private let performGitAction: (GitAction, Repository) -> Void
     private let showGitHistory: () -> Void
+    private let notifications: NotificationService?
     private var navigation: [String: InspectorNavigation] = [:]
 
     init(monitor: Monitor, preferences: Preferences, applications: DeveloperApplications,
          inspector: RepositoryInspector = RepositoryInspector(), frameName: String = "Repository Inspector",
          gitOperations: GitOperationQueue? = nil, performGitAction: @escaping (GitAction, Repository) -> Void = { _, _ in },
-         showGitHistory: @escaping () -> Void = {}) {
+         showGitHistory: @escaping () -> Void = {}, notifications: NotificationService? = nil) {
         self.monitor = monitor
         self.preferences = preferences
         self.applications = applications
@@ -36,6 +37,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         self.gitOperations = gitOperations
         self.performGitAction = performGitAction
         self.showGitHistory = showGitHistory
+        self.notifications = notifications
     }
 
     @discardableResult
@@ -72,7 +74,8 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         let view = InspectorView(initial: repository, monitor: monitor, preferences: preferences,
                                  applications: applications, inspector: inspector,
                                  editWebsites: { [weak self] in self?.editWebsites(for: $0) }, navigation: navigation,
-                                 gitOperations: gitOperations, performGitAction: performGitAction, showGitHistory: showGitHistory)
+                                 gitOperations: gitOperations, performGitAction: performGitAction,
+                                 showGitHistory: showGitHistory, notifications: notifications)
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
@@ -128,6 +131,7 @@ struct InspectorView: View {
     let gitOperations: GitOperationQueue?
     let performGitAction: (GitAction, Repository) -> Void
     let showGitHistory: () -> Void
+    var notifications: NotificationService? = nil
 
     @Environment(\.themePalette) private var palette
     @ViewState<Section> private var section = .changes
@@ -290,6 +294,9 @@ struct InspectorView: View {
                 }
                 Divider()
                 websiteActions.menuItems
+                if let notifications {
+                    RepositoryNotificationMenu(repository: repository, preferences: preferences, service: notifications).disabled(!available)
+                }
                 if gitOperations != nil { Button("Git Operation History", action: showGitHistory) }
                 Divider()
                 Button("Copy Repository Path") { copy(repository.path, "Repository path copied") }
