@@ -6,11 +6,11 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
     private let keyboard: PopoverKeyboard
     private let isApplicationActive: @MainActor () -> Bool
     private let requestActivation: @MainActor () -> Void
-    private weak var pendingAnchor: NSView?
     private weak var presentedWindow: NSWindow?
     private var previousApplication: NSRunningApplication?
     private var restoreOnClose = false
     private var closing = false
+    private var didRequestKey = false
     private var didSendOpened = false
     private var keyboardMonitor: Any?
     private var trackingMenus: Set<ObjectIdentifier> = []
@@ -38,33 +38,26 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
 
     func toggle(relativeTo anchor: NSView) {
         guard !closing else { return }
-        if pendingAnchor != nil || popover.isShown {
+        if popover.isShown {
             dismiss()
             return
         }
+        guard anchor.window != nil else { return }
+
         let frontmost = NSWorkspace.shared.frontmostApplication
         previousApplication = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
-        pendingAnchor = anchor
-        if isApplicationActive() {
-            applicationDidBecomeActive()
-        } else {
-            requestActivation()
-        }
-    }
-
-    @objc private func applicationDidBecomeActive() {
-        guard isApplicationActive(), let anchor = pendingAnchor else { return }
-        pendingAnchor = nil
-        guard anchor.window != nil else {
-            previousApplication = nil
-            return
-        }
+        didRequestKey = false
         didSendOpened = false
+        if !isApplicationActive() { requestActivation() }
+        // Activation is a request. Showing the popover must work even if AppKit declines it.
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
+    @objc private func applicationDidBecomeActive() {
+        focusShownPopover()
+    }
+
     func dismiss() {
-        pendingAnchor = nil
         guard popover.isShown, !closing else {
             if !closing { previousApplication = nil }
             return
@@ -75,7 +68,6 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
 
     // Clear the restoration request before opening another Lookout interface.
     func closeForWindowPresentation() {
-        pendingAnchor = nil
         previousApplication = nil
         restoreOnClose = false
         if popover.isShown, !closing { popover.close() }
@@ -86,10 +78,17 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidShow(_ notification: Notification) {
-        guard popover.isShown, !closing, isApplicationActive(),
+        focusShownPopover()
+    }
+
+    private func focusShownPopover() {
+        guard popover.isShown, !closing, isApplicationActive(), trackingMenus.isEmpty,
               let window = popover.contentViewController?.view.window else { return }
         presentedWindow = window
-        if !didSendOpened, !window.isKeyWindow { window.makeKey() }
+        if !didRequestKey, !didSendOpened, !window.isKeyWindow {
+            didRequestKey = true
+            window.makeKey()
+        }
         publishOpenedIfKey(window)
     }
 
@@ -105,10 +104,12 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
 
     @objc private func menuEndedTracking(_ notification: Notification) {
         if let menu = notification.object as? NSMenu { trackingMenus.remove(ObjectIdentifier(menu)) }
+        if !didSendOpened { focusShownPopover() }
     }
 
     private func publishOpenedIfKey(_ window: NSWindow) {
-        guard popover.isShown, !closing, isApplicationActive(), window.isKeyWindow, !didSendOpened else { return }
+        guard popover.isShown, !closing, isApplicationActive(), trackingMenus.isEmpty,
+              window.isKeyWindow, !didSendOpened else { return }
         didSendOpened = true
         presentedWindow = window
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in

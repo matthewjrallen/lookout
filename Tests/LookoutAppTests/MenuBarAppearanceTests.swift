@@ -80,7 +80,11 @@ struct MenuBarAppearanceTests {
                         scale: Int) throws -> NSBitmapImageRep {
         let art = MenuBarArtwork(presentation: presentation)
         art.frame = NSRect(x: 0, y: 0, width: presentation.width, height: 22)
-        #expect(art.hitTest(NSPoint(x: 9, y: 9)) == nil)
+        #expect(art.hitTest(NSPoint(x: 9, y: 11)) == nil)
+        if presentation.badge != nil {
+            let badgeCentre = MenuBarPresentation.badgeOrigin + presentation.badgeWidth / 2
+            #expect(art.hitTest(NSPoint(x: badgeCentre, y: 7)) == nil)
+        }
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(presentation.width) * scale,
                                                    pixelsHigh: 22 * scale, bitsPerSample: 8, samplesPerPixel: 4,
                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

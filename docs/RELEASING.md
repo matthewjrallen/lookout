@@ -26,7 +26,7 @@ Keep an offline backup of the original identity. On a trusted Mac, mount an encr
 
 ### Before merge
 
-Create a `release/<version>` branch from current `origin/main`. Set the matching `CFBundleShortVersionString` and increment `CFBundleVersion`. Update the changelog, README and both versioned release notes. Run the tests, build the universal app and package a local DMG. Open a pull request against main and wait for the repository owner to review and merge it. The release tag, GitHub release and public Pages deployment belong to the post-merge phase.
+Create a `release/<version>` branch for a planned release or a `hotfix/<version>` branch for a dedicated fix from current `origin/main`. Set the matching `CFBundleShortVersionString` and increment `CFBundleVersion`. Update the changelog, README and both versioned release notes. Run the tests, build the universal app and package a local DMG. Open a pull request against main and wait for the repository owner to review and merge it. The release tag, GitHub release and public Pages deployment belong to the post-merge phase.
 
 ### After merge with the original macOS Keychain identity
 
@@ -46,7 +46,7 @@ Use a fresh output directory for the first publication. The staging script tests
 
 ### GitHub Actions signing
 
-The owner can enable automatic pre-releases with repository variable `LOOKOUT_AUTOMATIC_RELEASE=true` after provisioning the existing `LOOKOUT_SPARKLE_PRIVATE_KEY` in the protected `production` environment. A merged same-repository `release/<version>` pull request qualifies only when the branch version equals the version introduced by its approved main commit. The workflow uses that exact commit, creates the matching tag if necessary, and publishes a pre-release. Ordinary pull requests never meet these conditions. Restrict the production environment to main and require the appropriate reviewers. For manual CI signing, create the reviewed tag and dispatch **Publish Lookout** on main with `mode=publish`.
+The owner can enable automatic pre-releases with repository variable `LOOKOUT_AUTOMATIC_RELEASE=true` after provisioning the existing `LOOKOUT_SPARKLE_PRIVATE_KEY` in the protected `production` environment. A merged same-repository `release/<version>` pull request qualifies only when the branch version equals the version introduced by its approved main commit. The workflow uses that exact commit, creates the matching tag if necessary, and publishes a pre-release. Hotfix branches use the manual post-merge procedure above. Ordinary pull requests never meet these conditions. Restrict the production environment to main and require the appropriate reviewers. For manual CI signing, create the reviewed tag and dispatch **Publish Lookout** on main with `mode=publish`.
 
 The `deploy` job uses only public verification material and the read-only GitHub Actions token. Verify the workflow’s final job passed and check the release, DMG and [appcast](https://matthewjrallen.github.io/lookout/appcast.xml). An earlier release cannot replace a newer deployment.
 

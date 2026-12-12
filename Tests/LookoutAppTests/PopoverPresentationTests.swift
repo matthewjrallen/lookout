@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct PopoverPresentationTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_NATIVE_TEST"] == "1"))
-    func nativePopoverWaitsForActivationAndRepeatsPresentationWithoutStaleRequests() async throws {
+    func nativePopoverOpensWithoutActivationAndIgnoresLateNotifications() async throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
@@ -24,43 +24,46 @@ struct PopoverPresentationTests {
         presentation.popover.contentViewController = NSViewController()
         presentation.popover.contentViewController?.view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 100))
         defer { presentation.stop() }
-        var openings = 0
-        var openedWithKeyWindow = true
+        var keyboardOpenings = 0
         let observation = keyboard.opened.sink {
-            openings += 1
-            openedWithKeyWindow = openedWithKeyWindow && applicationActive &&
-                presentation.popover.contentViewController?.view.window?.isKeyWindow == true
+            keyboardOpenings += 1
+            #expect(applicationActive)
+            #expect(presentation.popover.contentViewController?.view.window?.isKeyWindow == true)
         }
         defer { observation.cancel() }
 
         presentation.toggle(relativeTo: anchor)
         #expect(activationRequests == 1)
-        #expect(!presentation.popover.isShown)
+        try #require(presentation.popover.isShown, "The first click must show the popover without an activation notification.")
+        #expect(keyboardOpenings == 0)
         presentation.toggle(relativeTo: anchor)
+        try await until("closing before activation") { !presentation.popover.isShown }
         applicationActive = true
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
         #expect(!presentation.popover.isShown)
+        #expect(keyboardOpenings == 0)
 
-        for expected in 1...3 {
-            if expected == 1 { applicationActive = false }
+        for cycle in 0..<20 {
+            applicationActive = cycle.isMultiple(of: 2)
+            let expectedRequests = activationRequests + (applicationActive ? 0 : 1)
+            let previousOpenings = keyboardOpenings
             presentation.toggle(relativeTo: anchor)
-            if expected == 1 {
-                #expect(activationRequests == 2)
-                #expect(!presentation.popover.isShown)
-                applicationActive = true
+            try #require(presentation.popover.isShown, Comment(rawValue: "opening \(cycle)"))
+            #expect(activationRequests == expectedRequests)
+            applicationActive = true
+            for _ in 0..<2 {
                 NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
             }
-            try await until("opening \(expected)") { presentation.popover.isShown }
-            #expect(openings <= expected)
-            #expect(openedWithKeyWindow)
-            if expected == 1 {
-                presentation.toggle(relativeTo: anchor)
-            } else if expected == 2 {
-                presentation.popover.performClose(nil)
-            } else {
-                presentation.closeForWindowPresentation()
+            #expect(keyboardOpenings <= previousOpenings + 1)
+
+            switch cycle % 3 {
+            case 0: presentation.toggle(relativeTo: anchor)
+            case 1: presentation.popover.performClose(nil)
+            default: presentation.closeForWindowPresentation()
             }
-            try await until("closing \(expected)") { !presentation.popover.isShown }
+            try await until("closing \(cycle)") { !presentation.popover.isShown }
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: app)
+            #expect(!presentation.popover.isShown)
         }
 
         let destination = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 300, height: 140),
@@ -70,7 +73,6 @@ struct PopoverPresentationTests {
         destination.makeKeyAndOrderFront(nil)
         try await until("destination ordered front") { destination.isVisible }
         #expect(!presentation.popover.isShown)
-        #expect(openings <= 3)
         #expect(presentation.popover.behavior == .transient)
     }
 

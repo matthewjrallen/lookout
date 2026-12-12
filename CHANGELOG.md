@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.2
+
+- Show the menu bar popover immediately when toggled, including when macOS delays or declines Lookout’s activation request.
+- Apply keyboard focus to the visible popover when available and keep native menu tracking and Lookout window handoffs.
+
 ## 0.3.1
 
 - Coordinate menu bar popover activation and keyboard focus with AppKit so search, buttons and menus receive input reliably.
