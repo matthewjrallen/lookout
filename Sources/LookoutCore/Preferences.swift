@@ -8,9 +8,34 @@ public struct RefreshIntervals: Equatable, Sendable {
     public static let defaults = RefreshIntervals(local: 30, remote: 300, discovery: 300)
 }
 
+public enum MainInterfaceStartup: String, CaseIterable, Identifiable, Sendable {
+    case menuBar, standalone, remember
+    public var id: Self { self }
+    public var title: String {
+        switch self {
+        case .menuBar: "Always launch in menu bar mode"
+        case .standalone: "Always launch as a standalone window"
+        case .remember: "Remember last presentation mode"
+        }
+    }
+
+    public func opensWindow(lastWasStandalone: Bool, launchedAtLogin: Bool) -> Bool {
+        self == .standalone || (self == .remember && lastWasStandalone && !launchedAtLogin)
+    }
+}
+
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    public var notifications: NotificationPreferences {
+        didSet { defaults.set(try? PropertyListEncoder().encode(notifications), forKey: "notifications") }
+    }
+    public var mainInterface: MainInterfaceStartup {
+        didSet { defaults.set(mainInterface.rawValue, forKey: "mainInterface") }
+    }
+    public var lastInterfaceWasStandalone: Bool {
+        didSet { defaults.set(lastInterfaceWasStandalone, forKey: "lastInterfaceWasStandalone") }
+    }
     public var gitOperations: GitOperationPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(gitOperations), forKey: "gitOperations") }
     }
@@ -95,6 +120,13 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        var notificationPreferences = defaults.data(forKey: "notifications").flatMap {
+            try? PropertyListDecoder().decode(NotificationPreferences.self, from: $0)
+        } ?? NotificationPreferences()
+        notificationPreferences.validate()
+        notifications = notificationPreferences
+        mainInterface = defaults.string(forKey: "mainInterface").flatMap(MainInterfaceStartup.init(rawValue:)) ?? .menuBar
+        lastInterfaceWasStandalone = defaults.bool(forKey: "lastInterfaceWasStandalone")
         gitOperations = defaults.data(forKey: "gitOperations").flatMap {
             try? PropertyListDecoder().decode(GitOperationPreferences.self, from: $0)
         } ?? GitOperationPreferences()
@@ -161,6 +193,7 @@ public final class Preferences {
         menuBarIcon = .binoculars
         focusSearch = true
         intervals = .defaults
+        mainInterface = .menuBar
     }
 
     func setPaused(_ repository: Repository, _ value: Bool) {

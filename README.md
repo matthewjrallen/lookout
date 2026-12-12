@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.3.5 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.4.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -27,6 +27,8 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 - **Menu bar overview** — see how many unique repositories need attention without opening a window.
 - **Configurable refresh** — automatic checks and a manual refresh option.
 - **Git quick actions** — fetch, fast-forward pull and push individual repositories or a selection of monitored repositories.
+- **Notifications and reminders** — opt in to native alerts for incoming commits, outstanding work and an end-of-day summary.
+- **Standalone window** — undock the repository interface from the menu bar into a resizable window.
 - **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
 - **Automatic updates** — receive signed application updates through Sparkle from the first release.
 
@@ -144,10 +146,28 @@ Lookout saves the theme, appearance mode and gradient preference across launches
 
 [All themes in Light](docs/releases/screenshots/0.2.5-themes-light.png) · [All themes in Dark](docs/releases/screenshots/0.2.5-themes-dark.png) · [Appearance Settings](docs/releases/screenshots/0.2.5-appearance-light.png) · [Repository Inspector](docs/releases/screenshots/0.2.5-inspector-dark.png)
 
+## Notifications and reminders in 0.4.0
+
+Open **Settings → Notifications** and enable Lookout notifications to request macOS permission. If permission is denied or disabled, use **Open Notification Settings** to allow Lookout, then return and use **Send Test Notification**. Banners, previews and Focus follow your macOS settings. The local history reports whether macOS accepted the request.
+
+Lookout starts with a baseline of incoming commits when you enable notifications. Later successful upstream checks can alert you to new commits. Unpushed and uncommitted reminders default to one hour and two hours from the first reliable observation. Choose a preset or enter a custom delay in minutes. An unresolved condition normally sends one reminder. Optional repeat reminders use a separate interval. Lookout clears resolved conditions from the reminder schedule and retains reminder age and duplicate suppression across launches.
+
+Working hours default to **Monday to Friday, 9 am to 5 pm**, with an optional quiet period. An overnight window belongs to the day it starts. In the repository's **More → Notifications** menu or the Inspector, override each notification type, mute the repository, or snooze for 15 minutes, 30 minutes, one hour, two hours, until tomorrow morning or until the next working day. Muting and snoozing leave the repository and its attention count visible. Monitoring continues outside permitted hours.
+
+The end-of-day summary defaults to **4:55 pm on weekdays** in your local time zone. Change the days, time and included conditions in Settings. Repositories with overlapping conditions count once, and stale or unavailable statuses appear separately. An all-clear is opt-in and requires confirmed synchronisation. Use **Preview Summary** to review current counts. Lookout prepares the summary while running and can catch up within ten minutes after waking if the configured hours permit it.
+
+Click a repository alert to open its Inspector. The alert can also open the preferred editor or snooze the repository. Several simultaneous alerts can appear as one activity notification. Open **Notification History** from Settings or the main Lookout menu to filter requests by repository or type. Lookout keeps up to 200 entries for 30 days. Clearing history leaves duplicate suppression in place. Alert content omits filesystem paths, remote URLs and commit messages. You can also hide repository and branch names in macOS alerts.
+
+## Standalone window
+
+Use **Undock Lookout** in the popover header to open the same interface in a resizable window with a Dock icon and normal Command–Tab switching. Lookout remembers the window size and position. Click the menu bar icon to bring it forward. The global shortcut shows or hides the main window while undocked.
+
+Use **Dock to Menu Bar** to reopen the popover, or close the main window with its close button or Command–W to return to the menu bar with the popover closed. Both keep your repository selection, search and active operations. Choose your startup mode in **Settings → General → Main Interface**. Existing installations launch in the menu bar by default.
+
 ## Installation
 
-1. Open [Lookout 0.2.0 on GitHub](https://github.com/matthewjrallen/lookout/releases/tag/v0.2.0).
-2. Download `Lookout-0.2.0.dmg` and compare its SHA-256 with the attached `SHA256SUMS.txt`.
+1. Choose a published version on [GitHub Releases](https://github.com/matthewjrallen/lookout/releases).
+2. Download its DMG and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
 4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
 
@@ -296,12 +316,13 @@ No automatic pulls or pushes, force pushes, hard resets or automatic discarding 
 
 Help prevent forgotten changes, particularly at the end of the working day.
 
-- [ ] Notify when incoming commits are detected.
-- [ ] Remind users about unpushed commits or uncommitted changes after a configurable interval.
-- [ ] Configurable end-of-day repository summary (for example, 4:55 pm on weekdays).
-- [ ] Per-repository notification preferences and snooze options.
-- [ ] Working hours, quiet periods and duplicate notification suppression.
-- [ ] Open the relevant repository when a notification is selected.
+- [x] Notify when incoming commits are detected.
+- [x] Remind users about unpushed commits or uncommitted changes after a configurable interval.
+- [x] Configurable end-of-day repository summary (for example, 4:55 pm on weekdays).
+- [x] Per-repository notification preferences and snooze options.
+- [x] Working hours, quiet periods and duplicate notification suppression.
+- [ ] Open the relevant repository when a notification is selected. Native notification-click verification is pending.
+- [x] Switch between the menu bar popover and a resizable standalone window.
 
 ### 0.5.0 — Branch intelligence
 
@@ -359,7 +380,7 @@ Connect Lookout with other local tools and workflows.
 - [ ] Custom URL scheme and command-line interface for status queries.
 - [ ] Apple Shortcuts integration.
 - [ ] Explicitly configured, user-initiated repository commands.
-- [ ] Optional full-window dashboard for large repository collections.
+- [ ] Advanced repository dashboard for large collections. Standalone window presentation was added in 0.4.0.
 
 ### 1.0.0 — Stable public release
 

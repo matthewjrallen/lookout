@@ -497,10 +497,13 @@ public struct GitOperationService: Sendable {
         // An external Git command may have advanced the ordinary ref after our operation.
         let tracking = repository.remote.trackingCommit
         let commit = tracking != trackingBefore ? tracking ?? observed : observed
-        guard let divergence = await git.compare(executable, repository.path, head, commit) else { return repository }
+        if commit != repository.remote.comparisonCommit || repository.remote.incomingCommitIDs == nil {
+            guard let comparison = await git.monitoredComparison(executable, repository.path, head, commit) else { return repository }
+            repository.remote.divergence = comparison.divergence
+            repository.remote.incomingCommitIDs = comparison.incoming
+        }
         repository.remote.comparisonCommit = commit
         repository.remote.comparisonIsLocal = repository.remote.trackingCommit == commit
-        repository.remote.divergence = divergence
         repository.remote.checkedAt = observation.checkedAt
         repository.remote.attemptedAt = observation.checkedAt
         repository.remote.issue = nil

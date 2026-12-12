@@ -2,6 +2,12 @@ import KeyboardShortcuts
 import LookoutCore
 import SwiftUI
 
+@Observable
+final class SettingsNavigation {
+    enum Page { case general, appearance, folders, exclusions, tools, git, repositories, shortcuts, notifications, updates }
+    var page = Page.general
+}
+
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     @Environment(\.themePalette) private var palette
@@ -12,26 +18,36 @@ struct SettingsView: View {
     let addFolder: () -> Void
     var gitOperations: GitOperationQueue? = nil
     var showGitHistory: () -> Void = {}
+    @Bindable var navigation = SettingsNavigation()
+    var notifications: NotificationService? = nil
+    var showNotificationHistory: () -> Void = {}
+    var previewSummary: () -> Void = {}
     @ViewState<Bool> private var clearGitHistory = false
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
 
     var body: some View {
-        TabView {
-            general.tabItem { Label("General", systemImage: "gearshape") }
+        TabView(selection: $navigation.page) {
+            general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
             AppearanceSettings(preferences: preferences)
-                .tabItem { Label("Appearance", systemImage: "paintpalette") }
-            folders.tabItem { Label("Monitored Folders", systemImage: "folder") }
+                .tabItem { Label("Appearance", systemImage: "paintpalette") }.tag(SettingsNavigation.Page.appearance)
+            folders.tabItem { Label("Monitored Folders", systemImage: "folder") }.tag(SettingsNavigation.Page.folders)
             ExclusionsSettings(preferences: preferences, monitor: monitor)
-                .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }
+                .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }.tag(SettingsNavigation.Page.exclusions)
             DeveloperToolsSettings(applications: applications)
-                .tabItem { Label("Developer Tools", systemImage: "hammer") }
+                .tabItem { Label("Developer Tools", systemImage: "hammer") }.tag(SettingsNavigation.Page.tools)
             if let gitOperations {
                 gitSettings(gitOperations).tabItem { Label("Git Operations", systemImage: "arrow.left.arrow.right") }
+                    .tag(SettingsNavigation.Page.git)
             }
-            repositorySettings.tabItem { Label("Repository List", systemImage: "list.bullet") }
-            shortcutSettings.tabItem { Label("Keyboard Shortcuts", systemImage: "keyboard") }
-            updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+            repositorySettings.tabItem { Label("Repository List", systemImage: "list.bullet") }.tag(SettingsNavigation.Page.repositories)
+            shortcutSettings.tabItem { Label("Keyboard Shortcuts", systemImage: "keyboard") }.tag(SettingsNavigation.Page.shortcuts)
+            if let notifications {
+                NotificationSettingsView(preferences: preferences, monitor: monitor, service: notifications,
+                                         showHistory: showNotificationHistory, previewSummary: previewSummary)
+                    .tabItem { Label("Notifications", systemImage: "bell") }.tag(SettingsNavigation.Page.notifications)
+            }
+            updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }.tag(SettingsNavigation.Page.updates)
         }
         .padding(16)
         .frame(width: 860, height: 470)
@@ -49,6 +65,9 @@ struct SettingsView: View {
                 Toggle("Focus search when opening Lookout", isOn: $preferences.focusSearch)
             }
             Section("Startup") {
+                Picker("Main Interface", selection: $preferences.mainInterface) {
+                    ForEach(MainInterfaceStartup.allCases) { option in Text(option.title).tag(option) }
+                }
                 Toggle("Launch at Login", isOn: Binding(get: { login.isRegistered }, set: login.setEnabled))
                 if login.needsApproval {
                     Text("Registered. Allow Lookout in Login Items to finish setup.").foregroundStyle(.secondary)

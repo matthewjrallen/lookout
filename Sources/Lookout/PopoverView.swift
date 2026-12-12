@@ -19,14 +19,15 @@ struct PopoverView: View {
     var gitOperations: GitOperationQueue? = nil
     var performGitAction: (GitAction, Repository?) -> Void = { _, _ in }
     var showGitOperations: (Bool) -> Void = { _ in }
+    @Bindable var interaction = MainRepositoryState()
+    var standalone = false
+    var undock: (() -> Void)? = nil
+    var notifications: NotificationService? = nil
+    var showNotificationHistory: () -> Void = {}
+    var showSummary: () -> Void = {}
 
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState<String> private var query = ""
-    @ViewState<RepositoryFilter> private var filter: RepositoryFilter = .all
-    @ViewState<String?> private var focusedRepository: String?
-    @ViewState<String?> private var expandedRepository: String?
-    @ViewState<Bool> private var revealCurrent = false
     @ViewState<Feedback?> private var feedback: Feedback?
     @FocusState private var searchFocused: Bool
 
@@ -60,8 +61,8 @@ struct PopoverView: View {
     var body: some View {
         let list = RepositoryList(
             repositories: monitor.repositories, folders: monitor.folders, favourites: preferences.favourites,
-            query: query, filter: filter, sort: preferences.repositorySort, grouping: preferences.repositoryGrouping,
-            visibility: revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites
+            query: interaction.query, filter: interaction.filter, sort: preferences.repositorySort, grouping: preferences.repositoryGrouping,
+            visibility: interaction.revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites
         )
         let visible = list.groups.filter { preferences.isGroupExpanded($0.id) }.flatMap(\.repositories)
         return VStack(spacing: 0) {
@@ -84,6 +85,7 @@ struct PopoverView: View {
                 }
                 if !monitor.repositories.isEmpty { repositoryList(list) }
             }
+            if standalone, monitor.repositories.isEmpty { Spacer(minLength: 0) }
             if let feedback {
                 Text(feedback.message)
                     .font(.caption)
@@ -101,20 +103,26 @@ struct PopoverView: View {
             ThemeDivider()
             footer.padding(.horizontal, 16).padding(.vertical, 9)
         }
-        .frame(width: 460)
+        .frame(width: standalone ? nil : 460)
+        .frame(maxWidth: standalone ? .infinity : nil, maxHeight: standalone ? .infinity : nil)
         .background {
             ThemeBackground(palette: palette, transparentNative: true)
-                .clipShape(.rect(cornerRadius: popoverCornerRadius))
+                .clipShape(.rect(cornerRadius: standalone ? 0 : popoverCornerRadius))
         }
         .onReceive(keyboard.opened) {
-            revealCurrent = false
-            if preferences.focusSearch { searchFocused = true }
+            if standalone == interaction.isStandalone && preferences.focusSearch { searchFocused = true }
         }
-        .onReceive(keyboard.presented) { expandedRepository = nil }
-        .onReceive(keyboard.keys) { handle($0, visible: visible) }
+        .onReceive(keyboard.presented) {
+            guard !standalone else { return }
+            interaction.revealCurrent = false
+            interaction.expandedRepository = nil
+        }
+        .onReceive(keyboard.keys) {
+            if standalone == interaction.isStandalone { handle($0, visible: visible) }
+        }
         .onChange(of: visible.map(\.id), initial: true) {
-            if !visible.contains(where: { $0.id == focusedRepository }) { focusedRepository = visible.first?.id }
-            if !visible.contains(where: { $0.id == expandedRepository }) { expandedRepository = nil }
+            if !visible.contains(where: { $0.id == interaction.focusedRepository }) { interaction.focusedRepository = visible.first?.id }
+            if !visible.contains(where: { $0.id == interaction.expandedRepository }) { interaction.expandedRepository = nil }
         }
     }
 
@@ -141,6 +149,13 @@ struct PopoverView: View {
             .help("Refresh repositories")
             .accessibilityLabel("Refresh repositories")
             .disabled(monitor.isRefreshing || monitor.folders.isEmpty)
+            if !standalone, let undock {
+                Button(action: undock) {
+                    Image(systemName: "arrow.up.right.square").frame(width: 20, height: 20)
+                }
+                .help("Undock Lookout")
+                .accessibilityLabel("Undock Lookout")
+            }
             Button(action: settings) {
                 Image(systemName: "gearshape").frame(width: 20, height: 20)
             }
@@ -191,11 +206,11 @@ struct PopoverView: View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(palette.secondaryText).accessibilityHidden(true)
-                TextField("Search repositories", text: $query)
+                TextField("Search repositories", text: $interaction.query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
-                if !query.isEmpty {
-                    Button { query = ""; searchFocused = true } label: {
+                if !interaction.query.isEmpty {
+                    Button { interaction.query = ""; searchFocused = true } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(palette.secondaryText)
                     }
                     .buttonStyle(.borderless)
@@ -215,16 +230,17 @@ struct PopoverView: View {
                 }
             }
             HStack {
-                Picker("Filter repositories", selection: $filter) {
+                Picker("Filter repositories", selection: $interaction.filter) {
                     ForEach(RepositoryFilter.allCases) { option in
                         Text("\(option.rawValue) (\(list.counts[option, default: 0]))").tag(option)
                     }
                 }
                 .labelsHidden()
-                .background(palette.isNative || filter == .all ? .clear : palette.selectedRow,
+                .frame(maxWidth: standalone ? 260 : nil)
+                .background(palette.isNative || interaction.filter == .all ? .clear : palette.selectedRow,
                             in: RoundedRectangle(cornerRadius: 5))
-                if filter != .all {
-                    Button("Reset Filter") { filter = .all }.buttonStyle(.link)
+                if interaction.filter != .all {
+                    Button("Reset Filter") { interaction.filter = .all }.buttonStyle(.link)
                 }
                 Spacer()
                 Menu {
@@ -252,8 +268,8 @@ struct PopoverView: View {
             if list.groups.isEmpty {
                 Text(list.hiddenCount > 0 ? "All matching repositories are up to date." : "No repositories match.")
                     .foregroundStyle(palette.secondaryText).padding(.vertical, 8)
-                if list.matchingCount == 0 && (!query.isEmpty || filter != .all) {
-                    Button("Clear Search and Filters") { query = ""; filter = .all }.buttonStyle(.link)
+                if list.matchingCount == 0 && (!interaction.query.isEmpty || interaction.filter != .all) {
+                    Button("Clear Search and Filters") { interaction.query = ""; interaction.filter = .all }.buttonStyle(.link)
                 }
             } else {
                 // Keep each row in the same ForEach when its status moves it to another group.
@@ -261,7 +277,7 @@ struct PopoverView: View {
                     [.group(group)] + (preferences.isGroupExpanded(group.id) ? group.repositories.map(ListEntry.repository) : [])
                 }
                 let rows = entries.count - list.groups.count
-                let toolbarHeight = expandedRepository == nil ? 0 : 50
+                let toolbarHeight = interaction.expandedRepository == nil ? 0 : 50
                 let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8 + toolbarHeight))
                 ScrollViewReader { scroll in
                     ScrollView {
@@ -276,26 +292,28 @@ struct PopoverView: View {
                         }
                         .padding(.bottom, 8)
                     }
-                    .onChange(of: focusedRepository) {
-                        if let focusedRepository { scroll.scrollTo(ListEntry.ID.repository(focusedRepository)) }
+                    .onChange(of: interaction.focusedRepository) {
+                        if let id = interaction.focusedRepository { scroll.scrollTo(ListEntry.ID.repository(id)) }
                     }
-                    .onChange(of: expandedRepository) {
-                        if let expandedRepository, height == 370 {
-                            scroll.scrollTo(ListEntry.ID.repository(expandedRepository), anchor: .bottom)
+                    .onChange(of: interaction.expandedRepository) {
+                        if let id = interaction.expandedRepository, standalone || height == 370 {
+                            scroll.scrollTo(ListEntry.ID.repository(id), anchor: .bottom)
                         }
                     }
-                    .frame(height: height)
+                    .frame(height: standalone ? nil : height)
+                    .frame(maxHeight: standalone ? .infinity : nil)
                 }
             }
+            if standalone && list.groups.isEmpty { Spacer(minLength: 0) }
             if list.hiddenCount > 0 {
                 HStack {
                     Text("\(list.hiddenCount) up to date and hidden").foregroundStyle(palette.secondaryText)
-                    Button("Show", action: { revealCurrent = true }).buttonStyle(.link)
+                    Button("Show", action: { interaction.revealCurrent = true }).buttonStyle(.link)
                 }
                 .font(.caption)
                 .padding(.bottom, 6)
-            } else if revealCurrent && preferences.currentVisibility != .show {
-                Button("Restore Saved Visibility") { revealCurrent = false }
+            } else if interaction.revealCurrent && preferences.currentVisibility != .show {
+                Button("Restore Saved Visibility") { interaction.revealCurrent = false }
                     .buttonStyle(.link).font(.caption).padding(.bottom, 6)
             }
         }
@@ -328,13 +346,13 @@ struct PopoverView: View {
     }
 
     private func row(_ repository: Repository, favourite: Bool) -> some View {
-        let expanded = expandedRepository == repository.id
+        let expanded = interaction.expandedRepository == repository.id
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button {
-                    focusedRepository = repository.id
+                    interaction.focusedRepository = repository.id
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                        expandedRepository = expanded ? nil : repository.id
+                        interaction.expandedRepository = expanded ? nil : repository.id
                     }
                 } label: {
                     RepositoryRow(repository: repository, favourite: favourite)
@@ -344,6 +362,9 @@ struct PopoverView: View {
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityHint(expanded ? "Hides repository actions" : "Shows repository actions")
 
+                if notifications != nil {
+                    RepositorySilenceIndicator(repository: repository, preferences: preferences)
+                }
                 Button { inspect(repository) } label: {
                     Image(systemName: "info.circle")
                 }
@@ -367,7 +388,7 @@ struct PopoverView: View {
                     .transition(.opacity)
             }
         }
-        .modifier(ThemeRowBackground(selected: focusedRepository == repository.id,
+        .modifier(ThemeRowBackground(selected: interaction.focusedRepository == repository.id,
                                      base: palette.isNative ? Color.secondary.opacity(0.075) : palette.card))
         .contextMenu { repositoryActions(repository, favourite: favourite, contextMenu: true) }
     }
@@ -431,6 +452,8 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
+        .frame(maxWidth: standalone ? 480 : nil, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func toolbarItem(_ title: String, @ViewBuilder control: () -> some View) -> some View {
@@ -479,6 +502,9 @@ struct PopoverView: View {
         }
         Divider()
         websiteActions(repository).menuItems
+        if let notifications {
+            RepositoryNotificationMenu(repository: repository, preferences: preferences, service: notifications)
+        }
         Divider()
         clipboardActions(repository)
         Divider()
@@ -561,12 +587,12 @@ struct PopoverView: View {
     }
 
     private func handle(_ key: PopoverKey, visible: [Repository]) {
-        let index = visible.firstIndex { $0.id == focusedRepository }
+        let index = visible.firstIndex { $0.id == interaction.focusedRepository }
         switch key {
         case .previous, .next:
             guard !visible.isEmpty else { return }
             let next = min(visible.count - 1, max(0, (index ?? (key == .next ? -1 : 1)) + (key == .next ? 1 : -1)))
-            focusedRepository = visible[next].id
+            interaction.focusedRepository = visible[next].id
         case .editor, .finder, .terminal:
             guard let index else { return }
             open(key == .editor ? .editor : key == .finder ? .finder : .terminal, repository: visible[index])
@@ -575,8 +601,8 @@ struct PopoverView: View {
         case .inspect:
             if let index { inspect(visible[index]) }
         case .escape:
-            if query.isEmpty { dismiss() }
-            else { query = ""; searchFocused = true }
+            if interaction.query.isEmpty { dismiss() }
+            else { interaction.query = ""; searchFocused = true }
         }
     }
 
@@ -646,6 +672,10 @@ struct PopoverView: View {
             Menu {
                 Button("Check for Updates…", action: updates.check).disabled(!updates.canCheck)
                 Button("Settings…", action: settings)
+                if notifications != nil {
+                    Button("Notification History", action: showNotificationHistory)
+                    Button("End-of-day Summary", action: showSummary)
+                }
                 Button("About Lookout", action: about)
                 Divider()
                 Button("Quit Lookout") { NSApp.terminate(nil) }

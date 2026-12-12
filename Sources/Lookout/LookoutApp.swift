@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import KeyboardShortcuts
 import LookoutCore
 import SwiftUI
@@ -29,6 +30,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let login = LoginRegistration()
     private let applications = DeveloperApplications()
     private let keyboard = PopoverKeyboard()
+    private let repositoryState = MainRepositoryState()
+    private let settingsNavigation = SettingsNavigation()
+    private let summarySelection = NotificationSummarySelection()
+    private lazy var notificationDelivery = MacNotificationDelivery()
+    private lazy var notificationService = NotificationService(monitor: monitor, preferences: preferences,
+                                                               delivery: notificationDelivery)
+    private var historyWindow: NSWindow?
+    private var summaryWindow: NSWindow?
+    private var pendingNotificationActions: [NotificationDestination] = []
+    private var launched = false
+    private lazy var mainWindow = MainWindowPresentation(
+        keyboard: keyboard, dockAction: { [weak self] in self?.redock() },
+        closed: { [weak self] in self?.returnToMenuBar() }
+    )
     private lazy var popoverPresentation = PopoverPresentation(keyboard: keyboard)
     private var statusItem: NSStatusItem?
     private var menuBarArtwork: MenuBarArtwork?
@@ -37,39 +52,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var inspectors = InspectorWindows(
         monitor: monitor, preferences: preferences, applications: applications, inspector: RepositoryInspector(git: git),
         gitOperations: gitOperations, performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
-        showGitHistory: { [weak self] in self?.showGitOperations(.history) }
+        showGitHistory: { [weak self] in self?.showGitOperations(.history) },
+        notifications: notificationService
     )
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        notificationDelivery.onResponse = { [weak self] in self?.handleNotification($0) }
+        notificationDelivery.install()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installApplicationMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
-        item.button?.action = #selector(togglePopover)
+        item.button?.action = #selector(statusItemClicked)
         item.button?.target = self
-        popoverPresentation.popover.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
-            PopoverView(
-                monitor: monitor, updates: updates, preferences: preferences, applications: applications,
-                keyboard: keyboard, dismiss: { [weak self] in self?.dismissPopover() }, addFolder: { [weak self] in self?.selectFolders() },
-                settings: { [weak self] in self?.openSettings() },
-                about: { [weak self] in self?.openAbout() },
-                editWebsites: { [weak self] repository in
-                    self?.popoverPresentation.closeForWindowPresentation()
-                    self?.inspectors.editWebsites(for: repository)
-                },
-                inspect: { [weak self] repository in
-                    self?.popoverPresentation.closeForWindowPresentation()
-                    self?.inspectors.present(repository)
-                },
-                gitOperations: gitOperations,
-                performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
-                showGitOperations: { [weak self] history in self?.showGitOperations(history ? .history : .activity) }
-            )
-        })
+        popoverPresentation.popover.contentViewController = NSHostingController(rootView: mainInterface(standalone: false))
         updates.bringForward = { [weak self] in
             self?.popoverPresentation.closeForWindowPresentation()
             NSApp.activate()
         }
-        KeyboardShortcuts.onKeyUp(for: .toggleLookout) { [weak self] in self?.togglePopover() }
+        KeyboardShortcuts.onKeyUp(for: .toggleLookout) { [weak self] in self?.toggleMainInterface() }
         observeStatus()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
@@ -78,8 +81,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         workspace.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         workspace.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didMountNotification, object: nil)
         workspace.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didUnmountNotification, object: nil)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(clockChanged), name: .NSSystemClockDidChange, object: nil)
+        center.addObserver(self, selector: #selector(clockChanged), name: .NSSystemTimeZoneDidChange, object: nil)
         monitor.start()
+        notificationService.start()
         updates.start()
+        launched = true
+        if preferences.mainInterface.opensWindow(lastWasStandalone: preferences.lastInterfaceWasStandalone,
+                                                launchedAtLogin: Self.launchedAtLogin) {
+            undock()
+        }
+        drainNotificationActions()
+    }
+
+    private static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        let marker = AEKeyword(keyAELaunchedAsLogInItem)
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == marker
+            || event.paramDescriptor(forKeyword: marker) != nil
+    }
+
+    private func mainInterface(standalone: Bool) -> some View {
+        let view = PopoverView(
+            monitor: monitor, updates: updates, preferences: preferences, applications: applications,
+            keyboard: keyboard, dismiss: { [weak self] in self?.dismissMainInterface() }, addFolder: { [weak self] in self?.selectFolders() },
+            settings: { [weak self] in self?.openSettings() }, about: { [weak self] in self?.openAbout() },
+            editWebsites: { [weak self] repository in
+                self?.popoverPresentation.closeForWindowPresentation()
+                self?.inspectors.editWebsites(for: repository)
+            },
+            inspect: { [weak self] in self?.inspect($0) },
+            gitOperations: gitOperations,
+            performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
+            showGitOperations: { [weak self] history in self?.showGitOperations(history ? .history : .activity) },
+            interaction: repositoryState, standalone: standalone, undock: { [weak self] in self?.undock() },
+            notifications: notificationService,
+            showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
+            showSummary: { [weak self] in self?.showSummary() }
+        )
+        return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view }
     }
 
     private func installApplicationMenu() {
@@ -104,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bar.addItem(windowItem)
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         windowItem.submenu = windowMenu
         NSApp.mainMenu = bar
         NSApp.windowsMenu = windowMenu
@@ -112,8 +157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func observeStatus() {
         withObservationTracking {
             renderStatus()
+            _ = monitor.localRefreshing
         } onChange: { [weak self] in
-            Task { @MainActor in self?.observeStatus() }
+            Task { @MainActor in
+                self?.observeStatus()
+                self?.drainNotificationActions()
+            }
         }
     }
 
@@ -157,28 +206,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.setAccessibilityLabel("Lookout. " + description)
     }
 
-    @objc private func togglePopover() {
+    @objc private func statusItemClicked() {
+        if repositoryState.isStandalone { mainWindow.bringForward() }
+        else { togglePopover() }
+    }
+
+    private func toggleMainInterface() {
+        if repositoryState.isStandalone { mainWindow.toggleVisibility() }
+        else { togglePopover() }
+    }
+
+    private func togglePopover(preservingSelection: Bool = false) {
         guard let button = statusItem?.button else { return }
         applications.refresh()
-        popoverPresentation.toggle(relativeTo: button)
+        popoverPresentation.toggle(relativeTo: button, preservingSelection: preservingSelection)
     }
 
-    private func dismissPopover() { popoverPresentation.dismiss() }
+    private func dismissMainInterface() {
+        if repositoryState.isStandalone { mainWindow.window?.orderOut(nil) }
+        else { popoverPresentation.dismiss() }
+    }
 
-    @objc private func didWake() { monitor.didWake() }
+    private func undock() {
+        if repositoryState.isStandalone { mainWindow.bringForward(); return }
+        guard NSApp.setActivationPolicy(.regular) else { return }
+        popoverPresentation.closeForWindowPresentation()
+        repositoryState.isStandalone = true
+        preferences.lastInterfaceWasStandalone = true
+        mainWindow.present(mainInterface(standalone: true))
+    }
+
+    private func redock() {
+        guard let window = mainWindow.window else { return }
+        window.close()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.repositoryState.isStandalone, !self.popoverPresentation.popover.isShown else { return }
+            self.togglePopover(preservingSelection: true)
+        }
+    }
+
+    private func returnToMenuBar() {
+        repositoryState.isStandalone = false
+        preferences.lastInterfaceWasStandalone = false
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItemClicked()
+        return false
+    }
+
+    @objc private func didWake() {
+        notificationService.didWake()
+        monitor.didWake()
+    }
+
     @objc private func willSleep() {
         popoverPresentation.closeForWindowPresentation()
+        notificationService.willSleep()
         monitor.willSleep()
     }
+
     @objc private func volumesChanged() { monitor.volumesChanged() }
+    @objc private func clockChanged() { notificationService.clockChanged() }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         login.refresh()
+        Task { await notificationService.refreshPermission() }
         if settingsWindow?.isVisible == true { applications.refresh() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         popoverPresentation.stop()
+        mainWindow.stop()
+        notificationService.willSleep()
     }
 
     private func selectFolders() {
@@ -194,8 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.preferences.add(picker.urls) { self.monitor.foldersChanged() }
         }
         NSApp.activate()
-        if let settingsWindow, settingsWindow.isVisible {
-            picker.beginSheetModal(for: settingsWindow, completionHandler: add)
+        if let parent = NSApp.keyWindow, parent === settingsWindow || parent === mainWindow.window {
+            picker.beginSheetModal(for: parent, completionHandler: add)
         } else {
             picker.begin(completionHandler: add)
         }
@@ -207,10 +308,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
                 preferences: preferences, monitor: monitor, updates: updates, login: login, applications: applications,
                 addFolder: { [weak self] in self?.selectFolders() },
-                gitOperations: gitOperations, showGitHistory: { [weak self] in self?.showGitOperations(.history) }
+                gitOperations: gitOperations, showGitHistory: { [weak self] in self?.showGitOperations(.history) },
+                navigation: settingsNavigation, notifications: notificationService,
+                showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
+                previewSummary: { [weak self] in self?.showSummary() }
             ))
         }
+        Task { await notificationService.refreshPermission() }
         present(settingsWindow)
+    }
+
+    private func inspect(_ repository: Repository) {
+        popoverPresentation.closeForWindowPresentation()
+        inspectors.present(repository)
+    }
+
+    private func showNotificationHistory() {
+        notificationService.pruneHistory()
+        if historyWindow == nil {
+            historyWindow = makeWindow("Notification History", view: NotificationHistoryView(service: notificationService,
+                monitor: monitor, inspect: { [weak self] in self?.handleNotification(.inspect($0)) }), resizable: true)
+        }
+        present(historyWindow)
+    }
+
+    private func showSummary(submitted: Bool = false) {
+        summarySelection.showsSubmitted = submitted
+        if summaryWindow == nil {
+            summaryWindow = makeWindow("End-of-day Summary", view: NotificationSummaryView(service: notificationService,
+                selection: summarySelection, monitor: monitor, inspect: { [weak self] in self?.handleNotification(.inspect($0)) }),
+                resizable: true)
+        }
+        present(summaryWindow)
+    }
+
+    private func handleNotification(_ action: NotificationDestination) {
+        pendingNotificationActions.append(action)
+        drainNotificationActions()
+    }
+
+    private func drainNotificationActions() {
+        guard launched, !pendingNotificationActions.isEmpty else { return }
+        let actions = pendingNotificationActions
+        pendingNotificationActions.removeAll()
+        for action in actions {
+            switch action {
+            case .history: showNotificationHistory()
+            case .summary: showSummary(submitted: true)
+            case .settings:
+                settingsNavigation.page = .notifications
+                openSettings()
+            case .inspect(let id), .editor(let id), .snooze(let id):
+                if let repository = monitor.repositories.first(where: { $0.notificationID == id && !$0.isPaused && !$0.isUnavailable }) {
+                    switch action {
+                    case .inspect: inspect(repository)
+                    case .snooze: notificationService.snooze(id, minutes: 60)
+                    case .editor:
+                        popoverPresentation.closeForWindowPresentation()
+                        Task {
+                            do { try await applications.open(.editor, repositoryPath: repository.path) }
+                            catch { inspect(repository) }
+                        }
+                    default: break
+                    }
+                } else if monitor.localRefreshing {
+                    pendingNotificationActions.append(action)
+                } else if action != .snooze(id) {
+                    showNotificationHistory()
+                }
+            }
+        }
     }
 
     private func requestGitAction(_ action: GitAction, repository: Repository?) {
@@ -231,9 +398,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(aboutWindow)
     }
 
-    private func makeWindow<Content: View>(_ title: String, view: Content) -> NSWindow {
+    private func makeWindow<Content: View>(_ title: String, view: Content, resizable: Bool = false) -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(rootView: ThemedScene(preferences: preferences) { view }))
-        window.styleMask = [.titled, .closable]
+        window.styleMask = resizable ? [.titled, .closable, .miniaturizable, .resizable] : [.titled, .closable]
         window.title = title
         window.isReleasedWhenClosed = false
         window.center()
@@ -243,6 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func present(_ window: NSWindow?) {
         popoverPresentation.closeForWindowPresentation()
         NSApp.activate()
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
     }
 }

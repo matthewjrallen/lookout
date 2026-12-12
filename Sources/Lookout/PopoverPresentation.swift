@@ -36,7 +36,7 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
                            name: NSMenu.didEndTrackingNotification, object: nil)
     }
 
-    func toggle(relativeTo anchor: NSView) {
+    func toggle(relativeTo anchor: NSView, preservingSelection: Bool = false) {
         guard !closing else { return }
         if popover.isShown {
             dismiss()
@@ -50,7 +50,7 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
         didSendOpened = false
         if !isApplicationActive() { requestActivation() }
         // Activation is a request. Showing the popover must work even if AppKit declines it.
-        keyboard.presented.send(())
+        if !preservingSelection { keyboard.presented.send(()) }
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
@@ -114,12 +114,8 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
         didSendOpened = true
         presentedWindow = window
         keyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
-            guard let self, let window, window.isKeyWindow, event.window === window, self.popover.isShown,
-                  self.trackingMenus.isEmpty,
-                  (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
-                  let key = PopoverKey(event: event) else { return event }
-            if !event.isARepeat || key == .previous || key == .next { self.keyboard.keys.send(key) }
-            return nil
+            guard let self, let window, self.popover.isShown, self.trackingMenus.isEmpty else { return event }
+            return self.keyboard.handle(event, in: window)
         }
         keyboard.opened.send(())
     }

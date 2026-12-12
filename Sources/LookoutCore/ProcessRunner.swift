@@ -13,14 +13,15 @@ struct CommandResult: Sendable {
 enum ProcessRunner {
     static func run(
         _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval,
-        literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024
+        literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024,
+        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil
     ) async -> CommandResult {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     continuation.resume(returning: execute(
-                        executable, arguments, environment, timeout, cancelled, literalPaths, outputLimit
+                        executable, arguments, environment, timeout, cancelled, literalPaths, outputLimit, consumeOutput
                     ))
                 }
             }
@@ -31,7 +32,8 @@ enum ProcessRunner {
 
     private static func execute(
         _ executable: String, _ arguments: [String], _ environment: [String: String], _ timeout: TimeInterval,
-        _ cancelled: OSAllocatedUnfairLock<Bool>, _ literalPaths: [Data], _ outputLimit: Int
+        _ cancelled: OSAllocatedUnfairLock<Bool>, _ literalPaths: [Data], _ outputLimit: Int,
+        _ consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)?
     ) -> CommandResult {
         let failure = CommandResult(code: -1, output: Data(), error: Data(), expired: false)
         guard !cancelled.withLock({ $0 }) else { return failure }
@@ -94,6 +96,10 @@ enum ProcessRunner {
             for index in descriptors.indices where descriptors[index].revents != 0 {
                 let count = read(descriptors[index].fd, &scratch, scratch.count)
                 if count > 0 {
+                    if index == 0, let consumeOutput {
+                        consumeOutput(scratch.prefix(count))
+                        continue
+                    }
                     let limit = index == 0 ? outputLimit : 128 * 1024
                     if buffers[index].count + count <= limit {
                         buffers[index].append(contentsOf: scratch.prefix(count))
