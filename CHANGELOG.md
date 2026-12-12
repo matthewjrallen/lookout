@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.5
+
+- Moved the current Git branch beside the repository name, above status and counts. Long branch names show their full text in a tooltip.
+- Added an inline toolbar for the preferred editor, terminal, Finder, remote repository, Copy and More. Click the repository name, branch or status to show or hide it.
+- Kept the Inspector and eligible pull or push shortcut available on the collapsed row.
+
 ## 0.3.2
 
 - Show the menu bar popover immediately when toggled, including when macOS delays or declines Lookout’s activation request.

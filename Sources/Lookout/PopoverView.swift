@@ -21,9 +21,11 @@ struct PopoverView: View {
     var showGitOperations: (Bool) -> Void = { _ in }
 
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<String> private var query = ""
     @ViewState<RepositoryFilter> private var filter: RepositoryFilter = .all
     @ViewState<String?> private var focusedRepository: String?
+    @ViewState<String?> private var expandedRepository: String?
     @ViewState<Bool> private var revealCurrent = false
     @ViewState<Feedback?> private var feedback: Feedback?
     @FocusState private var searchFocused: Bool
@@ -108,9 +110,11 @@ struct PopoverView: View {
             revealCurrent = false
             if preferences.focusSearch { searchFocused = true }
         }
+        .onReceive(keyboard.presented) { expandedRepository = nil }
         .onReceive(keyboard.keys) { handle($0, visible: visible) }
         .onChange(of: visible.map(\.id), initial: true) {
             if !visible.contains(where: { $0.id == focusedRepository }) { focusedRepository = visible.first?.id }
+            if !visible.contains(where: { $0.id == expandedRepository }) { expandedRepository = nil }
         }
     }
 
@@ -257,7 +261,8 @@ struct PopoverView: View {
                     [.group(group)] + (preferences.isGroupExpanded(group.id) ? group.repositories.map(ListEntry.repository) : [])
                 }
                 let rows = entries.count - list.groups.count
-                let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8))
+                let toolbarHeight = expandedRepository == nil ? 0 : 50
+                let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8 + toolbarHeight))
                 ScrollViewReader { scroll in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
@@ -273,6 +278,11 @@ struct PopoverView: View {
                     }
                     .onChange(of: focusedRepository) {
                         if let focusedRepository { scroll.scrollTo(ListEntry.ID.repository(focusedRepository)) }
+                    }
+                    .onChange(of: expandedRepository) {
+                        if let expandedRepository, height == 370 {
+                            scroll.scrollTo(ListEntry.ID.repository(expandedRepository), anchor: .bottom)
+                        }
                     }
                     .frame(height: height)
                 }
@@ -318,47 +328,55 @@ struct PopoverView: View {
     }
 
     private func row(_ repository: Repository, favourite: Bool) -> some View {
-        HStack(spacing: 4) {
-            RepositoryRow(repository: repository, favourite: favourite)
-                .contentShape(Rectangle())
-                .gesture(TapGesture(count: 2).onEnded { inspect(repository) }
-                    .exclusively(before: TapGesture().onEnded { focusedRepository = repository.id }))
-            Button { inspect(repository) } label: {
-                Image(systemName: "info.circle")
-            }
-            .buttonStyle(.borderless)
-            .help("Inspect Repository (⌘I)")
-            .accessibilityLabel("Inspect \(repository.name)")
-            applicationAction(.editor, repository: repository, iconOnly: true)
-            websiteActions(repository).quickAccess
-            if let gitOperations, preferences.gitOperations.showsContextualActions,
-               let counts = repository.remote.divergence, !counts.isDiverged, !repository.isPaused, !repository.isUnavailable {
-                if counts.behind > 0, repository.tree?.isClean == true {
-                    contextualAction(.pull, repository: repository, busy: gitOperations.isBusy)
-                } else if counts.ahead > 0 {
-                    contextualAction(.push, repository: repository, busy: gitOperations.isBusy)
+        let expanded = expandedRepository == repository.id
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button {
+                    focusedRepository = repository.id
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                        expandedRepository = expanded ? nil : repository.id
+                    }
+                } label: {
+                    RepositoryRow(repository: repository, favourite: favourite)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded ? "Hides repository actions" : "Shows repository actions")
+
+                Button { inspect(repository) } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.borderless)
+                .fixedSize()
+                .help("Inspect Repository (⌘I)")
+                .accessibilityLabel("Inspect \(repository.name)")
+                if let gitOperations, preferences.gitOperations.showsContextualActions,
+                   let counts = repository.remote.divergence, !counts.isDiverged, !repository.isPaused, !repository.isUnavailable {
+                    if counts.behind > 0, repository.tree?.isClean == true {
+                        contextualAction(.pull, repository: repository, busy: gitOperations.isBusy)
+                    } else if counts.ahead > 0 {
+                        contextualAction(.push, repository: repository, busy: gitOperations.isBusy)
+                    }
                 }
             }
-            Menu {
-                repositoryActions(repository, favourite: favourite)
-            } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 17, height: 17)
+            .padding(.trailing, 6)
+            if expanded {
+                ThemeDivider().padding(.horizontal, 10)
+                repositoryToolbar(repository, favourite: favourite)
+                    .transition(.opacity)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Repository actions")
-            .accessibilityLabel("Actions for \(repository.name)")
         }
-        .padding(.trailing, 6)
         .modifier(ThemeRowBackground(selected: focusedRepository == repository.id,
                                      base: palette.isNative ? Color.secondary.opacity(0.075) : palette.card))
-        .contextMenu { repositoryActions(repository, favourite: favourite) }
+        .contextMenu { repositoryActions(repository, favourite: favourite, contextMenu: true) }
     }
 
     private func contextualAction(_ action: GitAction, repository: Repository, busy: Bool) -> some View {
         Button { performGitAction(action, repository) } label: {
             Image(systemName: action.symbol).foregroundStyle(action.tint)
         }
-        .buttonStyle(.borderless).disabled(busy)
+        .buttonStyle(.borderless).fixedSize().disabled(busy)
         .help(action.rawValue + " commits")
         .accessibilityLabel(action.rawValue + " commits in " + repository.name)
     }
@@ -380,7 +398,71 @@ struct PopoverView: View {
         .accessibilityLabel(label)
     }
 
-    @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool) -> some View {
+    private func repositoryToolbar(_ repository: Repository, favourite: Bool) -> some View {
+        HStack(spacing: 6) {
+            toolbarItem("Editor") { applicationAction(.editor, repository: repository, iconOnly: true) }
+            toolbarItem("Terminal") { applicationAction(.terminal, repository: repository, iconOnly: true) }
+            toolbarItem("Finder") {
+                Button { open(.finder, repository: repository) } label: { Image(systemName: "folder") }
+                    .buttonStyle(.borderless)
+                    .help("Open in Finder")
+                    .accessibilityLabel("Open in Finder")
+                    .disabled(!canOpen(repository))
+            }
+            toolbarItem("Remote") { toolbarRemoteAction(repository) }
+            toolbarItem("Copy") {
+                Menu {
+                    clipboardActions(repository)
+                } label: {
+                    Label("Copy", systemImage: "document.on.document").labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Copy")
+            }
+            toolbarItem("More") {
+                Menu {
+                    repositoryActions(repository, favourite: favourite)
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("More repository actions")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+    }
+
+    private func toolbarItem(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        VStack(spacing: 3) {
+            control().font(.system(size: 14)).frame(height: 18)
+            Text(title).font(.caption2).foregroundStyle(palette.secondaryText).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func toolbarRemoteAction(_ repository: Repository) -> some View {
+        let title = "Open Remote Repository"
+        let links = repository.remoteLinks.compactMap { remote in remote.webURL.map { (remote.name, $0) } }
+        if let url = repository.preferredRemoteLink?.webURL {
+            Button { openWebsite(url) } label: { Image(systemName: "globe") }
+                .buttonStyle(.borderless).help(title).accessibilityLabel(title)
+        } else if !links.isEmpty && repository.remoteLinks.count > 1 {
+            Menu {
+                ForEach(links, id: \.0) { name, url in Button(name) { openWebsite(url) } }
+            } label: {
+                Label(title, systemImage: "globe").labelStyle(.iconOnly)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(title).accessibilityLabel(title)
+        } else {
+            Button {} label: { Image(systemName: "globe") }
+                .buttonStyle(.borderless).disabled(true)
+                .help("No supported remote web URL")
+                .accessibilityLabel(title)
+        }
+    }
+
+    @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool, contextMenu: Bool = false) -> some View {
         Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
         if let gitOperations {
             Divider()
@@ -388,22 +470,17 @@ struct PopoverView: View {
         }
         Divider()
         applicationAction(.editor, repository: repository)
+        if !contextMenu { applicationAction(.terminal, repository: repository) }
         Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }
             .disabled(!canOpen(repository))
-        applicationAction(.terminal, repository: repository)
+        if contextMenu { applicationAction(.terminal, repository: repository) }
         remoteAction("Open Remote Repository", repository: repository, symbol: "globe", url: { $0.webURL?.absoluteString }) {
             if let url = URL(string: $0) { openWebsite(url) }
         }
         Divider()
         websiteActions(repository).menuItems
         Divider()
-        Button("Copy Repository Path") { copy(repository.path, feedback: "Repository path copied") }
-        remoteAction("Copy Remote URL", repository: repository, symbol: "link", url: \.copyURL) {
-            copy($0, feedback: "Remote URL copied")
-        }
-        remoteAction("Copy Repository Web URL", repository: repository, symbol: "link", url: { $0.webURL?.absoluteString }) {
-            copy($0, feedback: "Repository web URL copied")
-        }
+        clipboardActions(repository)
         Divider()
         Button("Refresh Repository") { monitor.refresh(repository) }
             .disabled(repository.isPaused || !canOpen(repository))
@@ -412,6 +489,16 @@ struct PopoverView: View {
             monitor.setPaused(repository.path, !repository.isPaused)
         }
         Button("Exclude Repository") { monitor.exclude(repository.path) }
+    }
+
+    @ViewBuilder private func clipboardActions(_ repository: Repository) -> some View {
+        Button("Copy Repository Path") { copy(repository.path, feedback: "Repository path copied") }
+        remoteAction("Copy Remote URL", repository: repository, symbol: "link", url: \.copyURL) {
+            copy($0, feedback: "Remote URL copied")
+        }
+        remoteAction("Copy Repository Web URL", repository: repository, symbol: "link", url: { $0.webURL?.absoluteString }) {
+            copy($0, feedback: "Repository web URL copied")
+        }
     }
 
     private func websiteActions(_ repository: Repository) -> WebsiteActions {
@@ -582,21 +669,9 @@ private struct RepositoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 7) {
-                if favourite {
-                    typeIndicator("Favourite", icon: "pin.fill", colour: palette.isNative ? palette.secondaryText : palette.accent)
-                }
-                Text(repository.name).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(palette.primaryText)
-                if repository.layout?.kind == .worktree {
-                    typeIndicator("Linked worktree", icon: "arrow.triangle.branch")
-                } else if repository.layout?.kind == .submodule {
-                    typeIndicator("Git submodule", icon: "square.stack")
-                }
-                Spacer(minLength: 4)
-                if let branch = repository.tree?.branchLabel {
-                    Label(branch, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
+            ViewThatFits(in: .horizontal) {
+                titleLine.fixedSize(horizontal: true, vertical: false)
+                titleLine
             }
             HStack(spacing: 9) {
                 if let tree = repository.tree, !tree.isClean {
@@ -640,8 +715,38 @@ private struct RepositoryRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var titleLine: some View {
+        HStack(spacing: 7) {
+            if favourite {
+                typeIndicator("Favourite", icon: "pin.fill", colour: palette.isNative ? palette.secondaryText : palette.accent)
+            }
+            if repository.layout?.kind == .worktree {
+                typeIndicator("Linked worktree", icon: "arrow.triangle.branch")
+            } else if repository.layout?.kind == .submodule {
+                typeIndicator("Git submodule", icon: "square.stack")
+            }
+            Text(repository.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let branch = repository.tree?.branchLabel {
+                HStack(spacing: 4) {
+                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    Text(branch).lineLimit(1).truncationMode(.tail)
+                }
+                .font(.caption)
+                .foregroundStyle(palette.secondaryText)
+                .help(branch)
+            }
+        }
+    }
+
     private var tooltip: String {
         var lines = [repository.path]
+        if let branch = repository.tree?.branchLabel { lines.append("Branch · \(branch)") }
         if let upstream = repository.remote.upstream?.label ?? repository.tree?.upstream {
             lines.append("Upstream · \(upstream)")
         }
@@ -661,7 +766,7 @@ private struct RepositoryRow: View {
 
     private func mark(_ title: String, _ icon: String, _ color: Color, detail: String? = nil) -> some View {
         Label {
-            Text(title).lineLimit(1)
+            Text(title).lineLimit(1).foregroundStyle(palette.primaryText)
         } icon: {
             Image(systemName: icon).foregroundStyle(color)
         }

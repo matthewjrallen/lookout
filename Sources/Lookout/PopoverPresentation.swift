@@ -50,6 +50,7 @@ final class PopoverPresentation: NSObject, NSPopoverDelegate {
         didSendOpened = false
         if !isApplicationActive() { requestActivation() }
         // Activation is a request. Showing the popover must work even if AppKit declines it.
+        keyboard.presented.send(())
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
