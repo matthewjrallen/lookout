@@ -116,11 +116,12 @@ final class MenuBarArtwork: NSView {
 struct MenuBarIconPicker: View {
     @Binding var selection: MenuBarIcon
     let showsCount: Bool
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Menu Bar Icon").fontWeight(.medium)
-            HStack(spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
                 ForEach(MenuBarIcon.allCases) { icon in
                     Button { selection = icon } label: {
                         VStack(spacing: 5) {
@@ -131,13 +132,13 @@ struct MenuBarIconPicker: View {
                             .accessibilityHidden(true)
                             Text(icon.label).font(.caption)
                         }
-                        .frame(minWidth: 100)
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(selection == icon ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor),
+                        .background(selection == icon ? palette.selectedRow : palette.card,
                                     in: RoundedRectangle(cornerRadius: 7))
                         .overlay {
                             RoundedRectangle(cornerRadius: 7).strokeBorder(
-                                selection == icon ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: 1
+                                selection == icon ? palette.focus : palette.border, lineWidth: selection == icon ? 2 : 1
                             )
                         }
                     }

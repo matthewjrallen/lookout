@@ -115,3 +115,9 @@ A BranchPlan binds the confirmation to the repository layout and identity, local
 Publication requires an absent remote ref. The push specifies one immutable source and an explicit destination, disables force, automatic tracking, mirror, follow-tags and submodule recursion, and adds Git's empty expected-value lease for that destination only. This rejects even an ordinary fast-forward if a concurrent publisher wins the race. Tracking setup is separate and verified. Deletion requires integration ancestry with replacement objects disabled and uses ordinary branch -d. The branch's upstream alone cannot establish integration.
 
 Stash review uses the base, index, working and optional untracked trees. Apply uses the object ID and retains the stash. Drop verifies the ordered stack and selected ID immediately before using Git's positional drop and checks the remaining stack. External clients do not participate in Lookout's lock. In particular, the Git CLI offers no atomic compare-and-drop by stash ID. Keep other clients idle during writes and investigate uncertain outcomes before continuing.
+
+## Settings window
+
+One resizable AppKit window hosts a SwiftUI sidebar and the selected content view. The Settings window has its own autosave frame and clamps the restored rectangle to an available display. The app delegate retains the window and shares it across the menu bar, standalone and notification entry points.
+
+The sidebar uses native list selection and filters an in-memory index of category names and keywords. Settings navigation persists only the category identifier. Selecting a result or opening Settings from a notification clears the filter. The window uses the existing theme environment and binds displayed pages to the shared preference and service instances.

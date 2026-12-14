@@ -2,12 +2,6 @@ import KeyboardShortcuts
 import LookoutCore
 import SwiftUI
 
-@Observable
-final class SettingsNavigation {
-    enum Page { case general, appearance, folders, exclusions, tools, git, repositories, shortcuts, notifications, updates }
-    var page = Page.general
-}
-
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     @Environment(\.themePalette) private var palette
@@ -22,39 +16,169 @@ struct SettingsView: View {
     var notifications: NotificationService? = nil
     var showNotificationHistory: () -> Void = {}
     var previewSummary: () -> Void = {}
+    @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewState<SettingsNavigation.Page?> private var hoveredPage = nil
     @ViewState<Bool> private var clearGitHistory = false
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
 
-    var body: some View {
-        TabView(selection: $navigation.page) {
-            general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
-            AppearanceSettings(preferences: preferences)
-                .tabItem { Label("Appearance", systemImage: "paintpalette") }.tag(SettingsNavigation.Page.appearance)
-            folders.tabItem { Label("Monitored Folders", systemImage: "folder") }.tag(SettingsNavigation.Page.folders)
-            ExclusionsSettings(preferences: preferences, monitor: monitor)
-                .tabItem { Label("Exclusions", systemImage: "line.3.horizontal.decrease.circle") }.tag(SettingsNavigation.Page.exclusions)
-            DeveloperToolsSettings(applications: applications)
-                .tabItem { Label("Developer Tools", systemImage: "hammer") }.tag(SettingsNavigation.Page.tools)
-            if let gitOperations {
-                gitSettings(gitOperations).tabItem { Label("Git Operations", systemImage: "arrow.left.arrow.right") }
-                    .tag(SettingsNavigation.Page.git)
-            }
-            repositorySettings.tabItem { Label("Repository List", systemImage: "list.bullet") }.tag(SettingsNavigation.Page.repositories)
-            shortcutSettings.tabItem { Label("Keyboard Shortcuts", systemImage: "keyboard") }.tag(SettingsNavigation.Page.shortcuts)
-            if let notifications {
-                NotificationSettingsView(preferences: preferences, monitor: monitor, service: notifications,
-                                         showHistory: showNotificationHistory, previewSummary: previewSummary)
-                    .tabItem { Label("Notifications", systemImage: "bell") }.tag(SettingsNavigation.Page.notifications)
-            }
-            updateSettings.tabItem { Label("Updates", systemImage: "arrow.down.circle") }.tag(SettingsNavigation.Page.updates)
+    private var pages: [SettingsNavigation.Page] {
+        SettingsNavigation.Page.allCases.filter {
+            ($0 != .git || gitOperations != nil) && ($0 != .notifications || notifications != nil)
         }
-        .padding(16)
-        .frame(width: 860, height: 470)
-        .scrollContentBackground(palette.usesNativeSurface ? .automatic : .hidden)
+    }
+
+    private var activePage: SettingsNavigation.Page {
+        pages.contains(navigation.page) ? navigation.page : .general
+    }
+
+    private var results: [SettingsNavigation.Page] {
+        pages.filter { $0.matches(navigation.query) }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 224)
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(activePage.title)
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 19)
+                    .padding(.bottom, 6)
+                pageContent(activePage)
+                    .id(activePage)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .scrollContentBackground(palette.usesNativeSurface ? .automatic : .hidden)
+            }
+            .foregroundStyle(palette.primaryText)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
         .background { ThemeBackground(palette: palette, transparentNative: true) }
         .onChange(of: preferences.filesystemMonitoring) { monitor.filesystemMonitoringChanged() }
         .onChange(of: preferences.intervals) { monitor.intervalsChanged() }
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 8) {
+            searchField
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+            if results.isEmpty {
+                ContentUnavailableView("No Results", systemImage: "magnifyingglass",
+                                       description: Text("Try another category or keyword."))
+                    .frame(maxHeight: .infinity)
+            } else {
+                List(selection: Binding<SettingsNavigation.Page?>(
+                    get: { results.contains(activePage) ? activePage : nil },
+                    set: { if let page = $0 { navigation.select(page) } }
+                )) {
+                    ForEach(results) { page in
+                        sidebarRow(page)
+                            .tag(page)
+                    }
+                }
+                .listStyle(.sidebar)
+                .accessibilityLabel("Settings categories")
+                .scrollContentBackground(.hidden)
+            }
+        }
+        .background {
+            if palette.usesNativeSurface {
+                if reduceTransparency { Color(nsColor: .windowBackgroundColor) }
+                else { Rectangle().fill(.regularMaterial) }
+            } else {
+                palette.secondaryBackground
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").accessibilityHidden(true)
+            TextField("Search Settings", text: $navigation.query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onSubmit {
+                    if let page = results.first { navigation.select(page); searchFocused = false }
+                }
+                .onExitCommand { navigation.query = ""; searchFocused = false }
+            if !navigation.query.isEmpty {
+                Button { navigation.query = ""; searchFocused = true } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Settings search")
+            }
+        }
+        .foregroundStyle(palette.primaryText)
+        .padding(7)
+        .background(palette.card, in: .rect(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(searchFocused ? palette.focus : palette.border) }
+        .background {
+            Button("Search Settings") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .hidden()
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func sidebarRow(_ page: SettingsNavigation.Page) -> some View {
+        let selected = page == activePage
+        let background: Color? = if selected && !palette.usesNativeSurface {
+            palette.selectedRow
+        } else if !selected && hoveredPage == page {
+            palette.hover
+        } else {
+            nil
+        }
+        return HStack(spacing: 9) {
+            Image(systemName: page.icon.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 25, height: 25)
+                .background(page.icon.colour.gradient, in: .rect(cornerRadius: 6))
+                .accessibilityHidden(true)
+            Text(page.title)
+                .fontWeight(selected ? .semibold : .regular)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            if selected {
+                Image(systemName: "checkmark").font(.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 31)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hoveredPage = page }
+            else if hoveredPage == page { hoveredPage = nil }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .listRowBackground(background)
+    }
+
+    @ViewBuilder private func pageContent(_ page: SettingsNavigation.Page) -> some View {
+        switch page {
+        case .general: general
+        case .appearance: AppearanceSettings(preferences: preferences)
+        case .folders: monitoring
+        case .exclusions: ExclusionsSettings(preferences: preferences, monitor: monitor)
+        case .tools: DeveloperToolsSettings(applications: applications)
+        case .git: if let gitOperations { gitSettings(gitOperations) }
+        case .branches: branches
+        case .repositories: repositorySettings
+        case .shortcuts: shortcutSettings
+        case .notifications:
+            if let notifications {
+                NotificationSettingsView(preferences: preferences, monitor: monitor, service: notifications,
+                                         showHistory: showNotificationHistory, previewSummary: previewSummary)
+            }
+        case .updates: updateSettings
+        }
     }
 
     private var general: some View {
@@ -78,6 +202,13 @@ struct SettingsView: View {
                     Button("Open Login Items in System Settings", action: login.openSystemSettings)
                 }
             }
+            Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
+        }
+        .formStyle(.grouped)
+    }
+
+    private var monitoring: some View {
+        Form {
             Section("Refresh intervals") {
                 Toggle("Use filesystem events for local checks", isOn: $preferences.filesystemMonitoring)
                     .help("Scheduled checks continue when filesystem events are turned off.")
@@ -85,7 +216,9 @@ struct SettingsView: View {
                 interval("Remote fetch", value: $preferences.intervals.remote, options: [60, 120, 300, 600, 900, 1800])
                 interval("Repository discovery", value: $preferences.intervals.discovery, options: [60, 120, 300, 600, 900, 1800])
             }
-            Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
+            Section("Monitored Folders") {
+                folders
+            }
         }
         .formStyle(.grouped)
     }
@@ -104,17 +237,6 @@ struct SettingsView: View {
                 Text("Lookout runs pulls and pushes one at a time. Every pull and push requires approval.")
                     .foregroundStyle(.secondary)
             }
-            Section("Branches and Stashes") {
-                Toggle("Show interactive branch selectors", isOn: $preferences.branches.selectors)
-                Toggle("Suggest branch name prefixes", isOn: $preferences.branches.suggestions)
-                Toggle("Show potentially stale branches", isOn: $preferences.branches.showStale)
-                TextField("Days since the tip commit", value: $preferences.branches.staleDays, format: .number)
-                    .onChange(of: preferences.branches.staleDays) { preferences.branches.staleDays = max(1, preferences.branches.staleDays) }
-                Toggle("Show stash counts", isOn: $preferences.branches.showCounts)
-                Toggle("Include untracked files in new stashes", isOn: $preferences.branches.includeUntracked)
-                Toggle("Restore the staged state when applying", isOn: $preferences.branches.restoreIndex)
-                Text("Set comparison, protection and age overrides in each Branch Manager.").foregroundStyle(.secondary)
-            }
             Section("Local Operation History") {
                 Picker("Keep history for", selection: $preferences.gitOperations.historyDays) {
                     ForEach([7, 30, 90], id: \.self) { days in Text("\(days) days").tag(days) }
@@ -131,6 +253,25 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Clear History", role: .destructive, action: operations.clearHistory)
         }
+    }
+
+    private var branches: some View {
+        Form {
+            Section("Branches") {
+                Toggle("Show interactive branch selectors", isOn: $preferences.branches.selectors)
+                Toggle("Suggest branch name prefixes", isOn: $preferences.branches.suggestions)
+                Toggle("Show potentially stale branches", isOn: $preferences.branches.showStale)
+                TextField("Days since the tip commit", value: $preferences.branches.staleDays, format: .number)
+                    .onChange(of: preferences.branches.staleDays) { preferences.branches.staleDays = max(1, preferences.branches.staleDays) }
+                Text("Set comparison, protection and age overrides in each Branch Manager.").foregroundStyle(.secondary)
+            }
+            Section("Stashes") {
+                Toggle("Show stash counts", isOn: $preferences.branches.showCounts)
+                Toggle("Include untracked files in new stashes", isOn: $preferences.branches.includeUntracked)
+                Toggle("Restore the staged state when applying", isOn: $preferences.branches.restoreIndex)
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private var repositorySettings: some View {
@@ -211,7 +352,7 @@ struct SettingsView: View {
                                            description: Text("Add folders to discover the Git repositories inside them."))
                 }
             }
-            .border(.quaternary)
+            .frame(minHeight: 160, idealHeight: 190, maxHeight: 240)
             HStack {
                 Button(action: addFolder) { Label("Add Folders…", systemImage: "plus") }
                 Button(role: .destructive, action: removeSelected) { Label("Remove", systemImage: "minus") }
@@ -222,7 +363,6 @@ struct SettingsView: View {
                     .disabled(monitor.folders.isEmpty || monitor.isRefreshing)
             }
         }
-        .padding(.vertical, 10)
     }
 
     private func removeSelected() {

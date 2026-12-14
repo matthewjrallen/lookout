@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.1
+
+- Replaced horizontal Settings tabs with a macOS-style sidebar with coloured category icons and keyword search.
+- Made Settings resizable with independently scrolling pages, an adaptive menu bar icon grid and remembered window and category state.
+- Grouped folders and refresh timing in Monitoring and gave Branches & Stashes its own page.
+
 ## 0.5.0
 
 - Search local and remote-tracking branches from the repository row in either presentation mode. Create, switch, track and publish with a separate confirmation.

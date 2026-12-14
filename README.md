@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.5.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.5.1 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -83,7 +83,7 @@ Lookout uses installed Git, existing credentials and SSH configuration. Complete
 
 ## Branches and stashes in 0.5.0
 
-Click the branch beside a repository name in the popover or standalone window. Search and use the arrow keys and Return to review a switch. **More**, the selector and **Inspector → Branches** open the same managers. Use **Settings → Git Operations → Branches and Stashes** to control suggestions, selectors, counts, tip age and stash defaults.
+Click the branch beside a repository name in the popover or standalone window. Search and use the arrow keys and Return to review a switch. **More**, the selector and **Inspector → Branches** open the same managers. Use **Settings → Branches & Stashes** to control suggestions, selectors, counts, tip age and stash defaults.
 
 - **Switch** checks the index, working tree, hidden changes, ignored paths, current operations and other worktrees. A detached commit without a local branch or tag needs a branch before you switch away. For an unborn branch, make the first commit outside Lookout.
 - **Create New Branch** defaults to HEAD and an immediate switch. You can choose another branch or an unambiguous commit hash and stay on your current branch. A remote selection creates a local branch tracking that exact remote. Choose a different name or review a switch to an existing local branch.
@@ -117,7 +117,7 @@ Apple Terminal, iTerm2, Ghostty and Rex use their macOS folder-opening handlers.
 
 ### Find, filter and organise repositories
 
-Search by name, path, branch, remote or monitored folder. Filter by status or favourites, and choose a sort and grouping from the popover. **Settings → Repository List** also lets you hide or collapse up-to-date repositories and choose whether favourites have a dedicated section. Explicit **Up to Date** and **Favourites** filters reveal those repositories. Search and display controls leave background monitoring and the global attention count active.
+Search by name, path, branch, remote or monitored folder. Filter by status or favourites, and choose a sort and grouping from the popover. **Settings → Repositories** also lets you hide or collapse up-to-date repositories and choose whether favourites have a dedicated section. Explicit **Up to Date** and **Favourites** filters reveal those repositories. Search and display controls leave background monitoring and the global attention count active.
 
 Recent Activity uses observed changes in the working-tree status or branch, with the latest local commit time as a fallback. Recent Local Commit uses the current HEAD commit date. Lookout uses cached monitoring data for the list and keeps worktrees as separate entries.
 
@@ -178,12 +178,16 @@ Use **Undock Lookout** in the popover header to open the same interface in a res
 
 Use **Dock to Menu Bar** to reopen the popover, or close the main window with its close button or Command–W to return to the menu bar with the popover closed. Both keep your repository selection, search and active operations. Choose your startup mode in **Settings → General → Main Interface**. Existing installations launch in the menu bar by default.
 
+## Settings
+
+Open Lookout Settings with Command–comma or the Settings button. Use the sidebar to switch categories and search by name or keyword. Monitoring contains monitored folders and refresh intervals. Branches & Stashes has its own page. Settings remembers the last category and its window size and position.
+
 ## Installation
 
 1. Choose a published version on [GitHub Releases](https://github.com/matthewjrallen/lookout/releases).
 2. Download its DMG and compare its SHA-256 with the attached `SHA256SUMS.txt`.
 3. Open the DMG and drag Lookout to Applications. Open Lookout from that folder.
-4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitored Folders**.
+4. Click the menu bar icon and choose **Add Folder**. You can add multiple folders and change them later in **Settings → Monitoring**.
 
 Ad-hoc signed previews may require first-launch approval in **System Settings → Privacy & Security**. See the release notes for the signing details of the build you install.
 
