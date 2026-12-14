@@ -158,7 +158,8 @@ enum FilesystemInvalidation {
     private static func isRelevantMetadata(_ path: Substring) -> Bool {
         guard !path.hasSuffix(".lock") else { return false }
         return ["HEAD", "index", "packed-refs", "config", "config.worktree", "commondir", "gitdir",
-                "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "refs", "refs/heads", "refs/remotes", "refs/stash", "reftable"].contains(path)
+                "BISECT_START", "logs/refs/stash", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "refs", "refs/heads", "refs/remotes", "refs/stash", "reftable"].contains(path)
+            || path.hasPrefix("rebase-") || path.hasPrefix("sequencer") || path.hasPrefix("worktrees/")
             || path.hasPrefix("refs/heads/") || path.hasPrefix("refs/remotes/") || path.hasPrefix("reftable/")
     }
 

@@ -9,6 +9,8 @@ public struct WorkingTree: Codable, Equatable, Sendable {
     public var untracked = 0
     public var changed = 0
     public var conflicts = 0
+    public var stashCount: Int?
+    public var operationWarning: String?
 
     public init() {}
     public var isClean: Bool { changed == 0 }
@@ -113,7 +115,7 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
             || (remote.divergence?.behind ?? 0) > 0)
     }
     public var isSynchronized: Bool {
-        !isPaused && !isUnavailable && tree?.isClean == true && localIssue == nil && remote.issue == nil && !remote.needsRemoteCheck
+        !isPaused && !isUnavailable && tree?.operationWarning == nil && tree?.isClean == true && localIssue == nil && remote.issue == nil && !remote.needsRemoteCheck
             && remote.divergence == Divergence(ahead: 0, behind: 0)
     }
 }

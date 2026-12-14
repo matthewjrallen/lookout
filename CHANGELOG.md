@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Search local and remote-tracking branches from the repository row in either presentation mode. Create, switch, track and publish with a separate confirmation.
+- Compare branches in the Inspector and Branch Manager. Review upstream availability, worktree usage and tip age. Protect local names and delete individual integrated branches after ancestry checks.
+- Inspect shared stashes, create a stash or stash before switching, restore changes with optional staged state and delete a selected stash separately.
+- Show ongoing Git operations and detached commits. Preserve reminder age and incoming notification history across branch changes.
+
 ## 0.4.0
 
 - Added opt-in macOS alerts for new incoming commits and configurable reminders for unpushed commits and uncommitted changes.

@@ -88,7 +88,7 @@ public struct GitClient: IndependentRemoteChecking {
         }
 
         let status = await run(executable, repository.path, [
-            "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--no-ahead-behind",
+            "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "--show-stash", "--no-ahead-behind",
             "-z", "--untracked-files=all", "--ignore-submodules=dirty"
         ])
         guard status.code == 0 else {
@@ -104,7 +104,8 @@ public struct GitClient: IndependentRemoteChecking {
             }
         }
 
-        let tree = Porcelain.parse(status.output)
+        var tree = Porcelain.parse(status.output)
+        if let layout = result.layout { tree.operationWarning = GitOperationService(git: self).conflictingState(layout) }
         result.tree = tree
         result.localCheckedAt = Date()
         result.localIssue = nil

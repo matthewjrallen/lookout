@@ -27,6 +27,9 @@ public enum MainInterfaceStartup: String, CaseIterable, Identifiable, Sendable {
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    public var branches: BranchPreferences {
+        didSet { defaults.set(try? PropertyListEncoder().encode(branches), forKey: "branches") }
+    }
     public var notifications: NotificationPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(notifications), forKey: "notifications") }
     }
@@ -127,6 +130,9 @@ public final class Preferences {
         notifications = notificationPreferences
         mainInterface = defaults.string(forKey: "mainInterface").flatMap(MainInterfaceStartup.init(rawValue:)) ?? .menuBar
         lastInterfaceWasStandalone = defaults.bool(forKey: "lastInterfaceWasStandalone")
+        branches = defaults.data(forKey: "branches").flatMap {
+            try? PropertyListDecoder().decode(BranchPreferences.self, from: $0)
+        } ?? BranchPreferences()
         gitOperations = defaults.data(forKey: "gitOperations").flatMap {
             try? PropertyListDecoder().decode(GitOperationPreferences.self, from: $0)
         } ?? GitOperationPreferences()

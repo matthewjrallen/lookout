@@ -179,6 +179,11 @@ public struct RepositoryInspector: Sendable {
         return try await patch(path, commitDiffArguments(hash, firstParent) + ["--patch"] + diffOptions(options) + ["--"])
     }
 
+    public func diff(for stash: StashInfo, in path: String, options: DiffOptions) async throws -> InspectionDiff {
+        try requireHash(stash.hash)
+        return try await patch(path, ["stash", "show", "--include-untracked", "--patch"] + diffOptions(options) + [stash.hash])
+    }
+
     public func isShallow(in path: String) async throws -> Bool {
         let shallow = try await command(path, ["rev-parse", "--is-shallow-repository"], limit: 32)
         return String(decoding: shallow.output, as: UTF8.self).hasPrefix("true")

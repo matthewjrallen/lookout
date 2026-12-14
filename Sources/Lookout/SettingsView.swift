@@ -94,7 +94,7 @@ struct SettingsView: View {
         Form {
             Section("Quick Actions") {
                 Toggle("Show bulk Git actions in the popover", isOn: $preferences.gitOperations.showsBulkActions)
-                Toggle("Show pull and push shortcuts on repository rows", isOn: $preferences.gitOperations.showsContextualActions)
+                Toggle("Show pull, push and publish shortcuts on repository rows", isOn: $preferences.gitOperations.showsContextualActions)
                 Toggle("Confirm again before pushing to a default branch", isOn: $preferences.gitOperations.confirmsDefaultBranch)
                     .help("Also applies to branches named main and master.")
                 Picker("Concurrent fetches", selection: $preferences.gitOperations.maximumConcurrentFetches) {
@@ -103,6 +103,17 @@ struct SettingsView: View {
                 }
                 Text("Lookout runs pulls and pushes one at a time. Every pull and push requires approval.")
                     .foregroundStyle(.secondary)
+            }
+            Section("Branches and Stashes") {
+                Toggle("Show interactive branch selectors", isOn: $preferences.branches.selectors)
+                Toggle("Suggest branch name prefixes", isOn: $preferences.branches.suggestions)
+                Toggle("Show potentially stale branches", isOn: $preferences.branches.showStale)
+                TextField("Days since the tip commit", value: $preferences.branches.staleDays, format: .number)
+                    .onChange(of: preferences.branches.staleDays) { preferences.branches.staleDays = max(1, preferences.branches.staleDays) }
+                Toggle("Show stash counts", isOn: $preferences.branches.showCounts)
+                Toggle("Include untracked files in new stashes", isOn: $preferences.branches.includeUntracked)
+                Toggle("Restore the staged state when applying", isOn: $preferences.branches.restoreIndex)
+                Text("Set comparison, protection and age overrides in each Branch Manager.").foregroundStyle(.secondary)
             }
             Section("Local Operation History") {
                 Picker("Keep history for", selection: $preferences.gitOperations.historyDays) {

@@ -4,6 +4,35 @@ import Testing
 
 @MainActor
 struct GitOperationQueueTests {
+    @Test func stashSwitchReconcilesAndRecordsBothSteps() async throws {
+        let remote = try OperationRemote()
+        try remote.fixture.run(remote.work, "branch", "elsewhere")
+        try remote.fixture.write("unfinished", "new", in: remote.work)
+        let context = try OperationMonitor(paths: [remote.work])
+        defer { context.stop() }
+        try await context.ready(count: 1)
+        let original = try #require(context.monitor.repositories.first)
+        let key = original.notificationID
+        context.preferences.branches.repositories[key, default: BranchRules()].days = 14
+        let loaded = Preferences(defaults: context.defaults)
+        #expect(loaded.branches.rules(original).days == 14)
+        var request = BranchRequest(.switchBranch, name: "elsewhere")
+        request.saveFirst = true
+        request.includeUntracked = true
+        request.message = "private draft"
+        let plan = try await context.service.review(request, in: original, rules: loaded.branches.rules(original))
+        #expect(context.queue.confirm(plan))
+        context.queue.request(.fetch)
+        #expect(context.queue.preview == nil)
+        let batch = try await context.awaitBatch()
+        #expect(batch.count(.succeeded) == 2)
+        let updated = try #require(context.monitor.repositories.first)
+        #expect(updated.notificationID == key && updated.tree?.branch == "elsewhere")
+        #expect(updated.tree?.stashCount == 1 && context.monitor.summary.attention == 0)
+        #expect(context.queue.history.map(\.action) == [.stashSwitch, .stash])
+        #expect(context.queue.history.allSatisfy { $0.objectID != nil && !$0.message.contains("private draft") })
+    }
+
     @Test func bulkPullPreviewDeselectsRepositoriesAndUpdatesTheMonitorWithoutAnotherFetch() async throws {
         let incoming = try OperationRemote()
         let deselected = try OperationRemote()

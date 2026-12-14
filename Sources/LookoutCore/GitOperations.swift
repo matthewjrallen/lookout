@@ -3,20 +3,30 @@ import Foundation
 
 public enum GitAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case fetch = "Fetch", pull = "Pull", push = "Push"
+    case switchBranch = "Switch Branch", create = "Create Branch", createSwitch = "Create and Switch Branch"
+    case track = "Track Remote Branch", publish = "Publish Branch", deleteBranch = "Delete Merged Branch"
+    case stash = "Create Stash", apply = "Apply Stash", drop = "Delete Stash", stashSwitch = "Stash and Switch"
+
+    public static let quick: [Self] = [.fetch, .pull, .push]
 
     public var id: Self { self }
     public var symbol: String {
         switch self {
         case .fetch: "arrow.clockwise"
         case .pull: "arrow.down.circle"
-        case .push: "arrow.up.circle"
+        case .push, .publish: "arrow.up.circle"
+        case .deleteBranch, .drop: "trash"
+        case .stash, .stashSwitch: "archivebox"
+        case .apply: "tray.and.arrow.down"
+        case .create, .createSwitch: "plus.circle"
+        case .switchBranch, .track: "arrow.triangle.branch"
         }
     }
 }
 
 public enum GitOperationState: String, CaseIterable, Codable, Identifiable, Sendable {
     case queued = "Queued", running = "Running", succeeded = "Succeeded", failed = "Failed"
-    case skipped = "Skipped", cancelled = "Cancelled", uncertain = "Uncertain"
+    case partial = "Partial success", skipped = "Skipped", cancelled = "Cancelled", uncertain = "Uncertain"
 
     public var id: Self { self }
     public var isFinished: Bool { self != .queued && self != .running }
@@ -103,6 +113,7 @@ actor GitOperationLocks {
 struct GitOperationResult: Sendable {
     let state: GitOperationState
     let message: String
+    var objectID: String?
     var observation: ExplicitRemoteObservation?
     var needsRemoteRefresh = false
 }
@@ -123,6 +134,7 @@ public struct GitOperationService: Sendable {
 
     public func preflight(_ repository: Repository, action: GitAction, bulk: Bool = false,
                           remote selectedRemote: String? = nil) async -> GitEligibility {
+        guard GitAction.quick.contains(action) else { return .skipped("Review this action in the branch or stash window.") }
         guard !repository.isPaused else { return .skipped("Monitoring is paused.") }
         guard !repository.isUnavailable, let executable = git.executable else {
             return .skipped(repository.isUnavailable ? "Repository is unavailable." : CheckIssue.gitUnavailable.label)
@@ -365,7 +377,7 @@ public struct GitOperationService: Sendable {
         return failure
     }
 
-    private func config(_ executable: String, _ path: String, key: String) async -> [String]? {
+    func config(_ executable: String, _ path: String, key: String) async -> [String]? {
         let result = await git.run(executable, path, ["config", "--null", "--get-all", key])
         guard [0, 1].contains(result.code) else { return nil }
         return result.output.split(separator: 0, omittingEmptySubsequences: false).dropLast().map {
@@ -373,24 +385,24 @@ public struct GitOperationService: Sendable {
         }
     }
 
-    private func location(_ executable: String, _ path: String, remote: String, pushing: Bool) async -> String? {
+    func location(_ executable: String, _ path: String, remote: String, pushing: Bool) async -> String? {
         let options = pushing ? ["--push", "--all"] : ["--all"]
         let result = await git.run(executable, path, ["remote", "get-url"] + options + ["--", remote])
         return oneLine(result)
     }
 
-    private func oneLine(_ result: CommandResult) -> String? {
+    func oneLine(_ result: CommandResult) -> String? {
         guard result.code == 0, result.output.last == 10 else { return nil }
         let value = String(decoding: result.output.dropLast(), as: UTF8.self)
         guard !value.isEmpty, value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         return value
     }
 
-    private func isFileRemote(_ location: String) -> Bool {
+    func isFileRemote(_ location: String) -> Bool {
         location.hasPrefix("/") || location.hasPrefix("file://") || !location.contains(":")
     }
 
-    private func endpointIdentity(_ location: String, path: String) -> String {
+    func endpointIdentity(_ location: String, path: String) -> String {
         let endpoint = isFileRemote(location) && !location.contains("://")
             ? RepositoryDiscovery.canonicalPath(URL(fileURLWithPath: location, relativeTo: URL(fileURLWithPath: path, isDirectory: true)))
             : location
@@ -399,7 +411,7 @@ public struct GitOperationService: Sendable {
 
     private func validBranchRef(_ ref: String) -> Bool { ref.hasPrefix("refs/heads/") && ref.count > "refs/heads/".count }
 
-    private func fetchRefspecs(_ executable: String, _ path: String, remote: String) async -> [String]? {
+    func fetchRefspecs(_ executable: String, _ path: String, remote: String) async -> [String]? {
         guard let configured = await config(executable, path, key: "remote.\(remote).fetch") else { return nil }
         let namespace = "refs/remotes/\(remote)/"
         let specs = configured.isEmpty ? ["+refs/heads/*:\(namespace)*"] : configured
@@ -421,14 +433,17 @@ public struct GitOperationService: Sendable {
         return tracking
     }
 
-    private func conflictingState(_ layout: GitLayout) -> String? {
+    func conflictingState(_ layout: GitLayout) -> String? {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: layout.directory) else {
             return "Could not read the Git directory."
+        }
+        if files.contains("rebase-merge"), FileManager.default.fileExists(atPath: layout.directory + "/rebase-merge/interactive") {
+            return "An interactive rebase is in progress."
         }
         let markers = Set(files)
         for (marker, action) in [("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase or patch application"),
                                  ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"), ("sequencer", "sequenced Git operation"),
-                                 ("BISECT_START", "bisect"), ("MERGE_AUTOSTASH", "merge autostash"), ("index.lock", "Git index update")] {
+                                 ("BISECT_START", "bisect"), ("MERGE_AUTOSTASH", "merge autostash"), ("HEAD.lock", "HEAD update"), ("index.lock", "Git index update")] {
             if markers.contains(marker) { return "A \(action) is in progress." }
         }
         return nil
@@ -512,7 +527,7 @@ public struct GitOperationService: Sendable {
         return repository
     }
 
-    private func commandFailure(_ result: CommandResult, action: GitAction) -> GitOperationResult {
+    func commandFailure(_ result: CommandResult, action: GitAction) -> GitOperationResult {
         if result.code < 0 {
             let reason = result.expired ? "Git timed out." : "Git stopped before reporting a result."
             return .init(state: .uncertain, message: "\(reason) Check the refreshed repository status.",

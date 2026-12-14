@@ -157,7 +157,12 @@ public struct NotificationRules: Codable, Equatable, Sendable {
             let id = repository.notificationID
             let sample = NotificationSample(repository, since: observedSince, at: date, remoteValidity: remoteValidity)
             guard let tree = sample.tree else { continue }
-            var state = repositories[id] ?? RepositoryState(seen: today)
+            let key = Self.episodeKey(id, tree.branch)
+            // Migrate the last observation from 0.4.0 without resetting its age.
+            if let previous = repositories.removeValue(forKey: id) {
+                repositories[Self.episodeKey(id, previous.branch)] = previous
+            }
+            var state = repositories[key] ?? RepositoryState(seen: today)
             state.seen = today
             if state.branch != tree.branch {
                 state.branch = tree.branch
@@ -189,7 +194,7 @@ public struct NotificationRules: Codable, Equatable, Sendable {
             } else {
                 state.uncommitted = nil
             }
-            if repositories[id] != state { repositories[id] = state }
+            if repositories[key] != state { repositories[key] = state }
 
             if let expires = preferences.snoozedUntil[id], expires > date { result.checkAgain(at: expires) }
             guard allowed, !preferences.isSilenced(id, at: date) else { continue }
@@ -222,7 +227,7 @@ public struct NotificationRules: Codable, Equatable, Sendable {
 
         let cutoff = date.addingTimeInterval(-30 * 86_400)
         if repositories.values.contains(where: { $0.seen < cutoff }) {
-            let monitored = Set(observed.map(\.notificationID))
+            let monitored = Set(observed.map { Self.episodeKey($0.notificationID, $0.tree?.branch) })
             repositories = repositories.filter { $0.value.seen >= cutoff || monitored.contains($0.key) }
         }
         if !allowed { result.checkAgain(at: preferences.hours.nextBoundary(after: date, calendar: calendar)) }
@@ -231,12 +236,17 @@ public struct NotificationRules: Codable, Equatable, Sendable {
 
     public mutating func beginBatch(at date: Date) { nextBatchAllowed = date.addingTimeInterval(60) }
 
+    private static func episodeKey(_ id: String, _ branch: String?) -> String {
+        id + "." + notificationFingerprint(branch.map { "branch:" + $0 } ?? "detached")
+    }
+
     public mutating func submitted(_ notifications: [RepositoryNotification], at date: Date) {
         for notification in notifications {
+            let key = Self.episodeKey(notification.repositoryID, notification.branch)
             switch notification.kind {
-            case .incoming: repositories[notification.repositoryID]?.incoming.pending.subtract(notification.incoming)
-            case .unpushed: repositories[notification.repositoryID]?.unpushed?.lastSubmitted = date
-            case .uncommitted: repositories[notification.repositoryID]?.uncommitted?.lastSubmitted = date
+            case .incoming: repositories[key]?.incoming.pending.subtract(notification.incoming)
+            case .unpushed: repositories[key]?.unpushed?.lastSubmitted = date
+            case .uncommitted: repositories[key]?.uncommitted?.lastSubmitted = date
             default: break
             }
         }

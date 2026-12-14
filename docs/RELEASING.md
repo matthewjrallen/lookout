@@ -57,3 +57,24 @@ References are the [Sparkle setup guide](https://sparkle-project.org/documentati
 ## GitHub Pages HTTPS redirects
 
 The permanent feed URL is `https://matthewjrallen.github.io/lookout/appcast.xml`. GitHub Pages redirects it to the project’s dedicated domain at `https://lookout.matthewallen.me/appcast.xml`. The `lookout.matthewallen.me` CNAME in Cloudflare is DNS-only and points to `matthewjrallen.github.io`. Let GitHub manage the project’s TLS certificate and keep **Enforce HTTPS** enabled in the Lookout repository’s Pages settings. The verification job requires HTTPS throughout the redirect chain and checks the downloaded files against the signed release snapshot.
+
+### Manual 0.5.0 pre-release after approval and merge
+
+During 0.5.0 review the repository variable `LOOKOUT_AUTOMATIC_RELEASE` was absent. GitHub listed only the github-pages environment. Automatic publication requires the production environment and its signing secret. Unless these gates have since been provisioned, use the Keychain route. First confirm that the approved PR is merged, the tree is clean, no publication is running and the tag and release are absent. For existing assets use the recovery procedure above.
+
+```sh
+set -e
+git fetch origin main --tags
+pr=$(gh pr list --base main --head release/0.5.0 --state merged --json number --jq '.[0].number')
+test -n "$pr"
+sha=$(gh pr view "$pr" --json mergeCommit --jq '.mergeCommit.oid')
+scripts/verify-release-commit.sh "$sha" v0.5.0
+git tag -a v0.5.0 "$sha" -m "Lookout 0.5.0"
+git push origin refs/tags/v0.5.0
+git switch --detach v0.5.0
+LOOKOUT_OUTPUT_DIR=dist/production-0.5.0 scripts/stage-release.sh v0.5.0 prerelease
+gh workflow run release.yml --ref main -f tag=v0.5.0 -f channel=prerelease -f mode=deploy
+gh run list --workflow release.yml --event workflow_dispatch --limit 3
+```
+
+Identify the new dispatch and run `gh run watch <run-id> --exit-status`. Check that the public verification job succeeded, inspect the HTTPS redirect and test upgrading a disposable 0.4.0 installation. Retain the same tag and immutable assets for recovery. Never substitute a review DMG.

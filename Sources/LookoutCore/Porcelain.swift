@@ -9,7 +9,9 @@ public enum Porcelain {
             switch first {
             case 35: // #
                 let header = String(decoding: record, as: UTF8.self)
-                if header.hasPrefix("# branch.head ") {
+                if header.hasPrefix("# stash ") {
+                    result.stashCount = Int(header.dropFirst(8))
+                } else if header.hasPrefix("# branch.head ") {
                     let branch = String(header.dropFirst(14))
                     result.branch = branch == "(detached)" ? nil : branch
                 } else if header.hasPrefix("# branch.oid ") {

@@ -25,6 +25,8 @@ public struct GitOperationRecord: Identifiable, Codable, Equatable, Sendable {
     public var after: Divergence?
     public var state: GitOperationState
     public var message: String
+    public var objectID: String?
+    public var repositoryID: String?
     public var startedAt: Date?
     public var completedAt: Date?
 
@@ -73,7 +75,9 @@ public final class GitOperationQueue {
     public var isBusy: Bool { preview != nil || batch?.isRunning == true }
 
     private let monitor: Monitor
-    private let service: GitOperationService
+    public let service: GitOperationService
+    public let intelligence: BranchIntelligence
+    public var inspector: RepositoryInspector { RepositoryInspector(git: service.git) }
     private let preferences: Preferences
     private let defaults: UserDefaults
     private var preparation: Task<Void, Never>?
@@ -87,6 +91,7 @@ public final class GitOperationQueue {
                 defaults: UserDefaults = .standard) {
         self.monitor = monitor
         self.service = service
+        intelligence = BranchIntelligence(git: service.git)
         self.preferences = preferences
         self.defaults = defaults
         let journal = defaults.data(forKey: "gitOperationJournal")
@@ -108,7 +113,7 @@ public final class GitOperationQueue {
     }
 
     public func request(_ action: GitAction, repository: Repository? = nil, remote: String? = nil) {
-        guard preview == nil, batch?.isRunning != true else { return }
+        guard GitAction.quick.contains(action), preview == nil, batch?.isRunning != true else { return }
         let repositories = repository.map { [$0] } ?? monitor.repositories
         let request = GitOperationPreview(id: UUID(), action: action, isBulk: repository == nil,
                                           requestedCount: repositories.count, candidates: [], isPreparing: true)
@@ -287,6 +292,7 @@ public final class GitOperationQueue {
               var record = batch?.entries[index] else { return }
         record.state = result.state
         record.message = result.message
+        if let objectID = result.objectID { record.objectID = objectID }
         record.after = after
         record.completedAt = Date()
         batch?.entries[index] = record
@@ -299,5 +305,58 @@ public final class GitOperationQueue {
         let pending = entries.filter { $0.state == .running } + entries.filter { $0.state == .queued }
         let journal = Journal(history: history, unfinished: Array(pending.prefix(200)))
         defaults.set(try? PropertyListEncoder().encode(journal), forKey: "gitOperationJournal")
+    }
+}
+
+extension GitOperationQueue {
+    @discardableResult
+    public func confirm(_ plan: BranchPlan) -> Bool {
+        guard !isBusy, let repository = monitor.operationRepository(plan.target),
+              preferences.branches.rules(repository) == plan.rules else { return false }
+        let id = UUID()
+        let target = plan.target
+        let record = GitOperationRecord(id: UUID(), batchID: id, isBulk: false, action: plan.action, path: target.path,
+            name: target.name, branch: target.branch ?? "Detached HEAD", destination: target.remote.isEmpty ? nil : target.remote,
+            destinationBranch: target.destinationBranch, before: target.divergence, state: .queued, message: "Waiting to start.",
+            objectID: plan.commit, repositoryID: repository.notificationID)
+        batch = GitOperationBatch(id: id, action: plan.action, isBulk: false, selectedCount: 1, entries: [record])
+        saveJournal()
+        Task {
+            let directory = target.layout.commonDirectory
+            await service.git.operationLocks.acquire(directory)
+            if batch?.cancellationRequested == false {
+                batch?.entries[0].state = .running
+                batch?.entries[0].startedAt = Date()
+                batch?.entries[0].message = "Rechecking the confirmed operation."
+                saveJournal()
+                monitor.beginOperation(target)
+                let result = await service.execute(plan, in: repository, eligible: {
+                    await self.stillEligible(plan, repository: repository)
+                }, saved: { hash in
+                    await self.recordSavedStash(hash)
+                })
+                let updated = await monitor.finishOperation(target, result: result, service: service)
+                finish(record.id, result: result, after: updated?.remote.divergence)
+            }
+            await service.git.operationLocks.release(directory)
+            batch?.isRunning = false
+        }
+        return true
+    }
+
+    private func stillEligible(_ plan: BranchPlan, repository: Repository) -> Bool {
+        monitor.operationRepository(plan.target) != nil && preferences.branches.rules(repository) == plan.rules
+    }
+
+    private func recordSavedStash(_ hash: String) {
+        guard let active = batch?.entries.first else { return }
+        let saved = GitOperationRecord(id: UUID(), batchID: active.batchID, isBulk: false, action: .stash, path: active.path,
+            name: active.name, branch: active.branch, destination: nil, destinationBranch: nil, before: active.before,
+            state: .succeeded, message: "Saved and verified the stash before switching.", objectID: hash,
+            repositoryID: active.repositoryID, startedAt: active.startedAt, completedAt: Date())
+        batch?.entries.append(saved)
+        batch?.entries[0].message = "Stash saved. Rechecking the switch."
+        history.append(saved)
+        pruneHistory()
     }
 }

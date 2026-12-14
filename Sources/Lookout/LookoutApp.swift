@@ -49,11 +49,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarArtwork: MenuBarArtwork?
     private var settingsWindow: NSWindow?
     private var aboutWindow: NSWindow?
-    private lazy var inspectors = InspectorWindows(
+    private lazy var branches: BranchWindows = BranchWindows(
+        monitor: monitor, preferences: preferences, queue: gitOperations, applications: applications,
+        handoff: { [weak self] in self?.popoverPresentation.closeForWindowPresentation() },
+        inspect: { [weak self] in self?.inspectors.showChanges($0) },
+        activity: { [weak self] in self?.showGitOperations(.activity) }
+    )
+    private lazy var inspectors: InspectorWindows = InspectorWindows(
         monitor: monitor, preferences: preferences, applications: applications, inspector: RepositoryInspector(git: git),
         gitOperations: gitOperations, performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
         showGitHistory: { [weak self] in self?.showGitOperations(.history) },
-        notifications: notificationService
+        notifications: notificationService, branches: branches
     )
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -118,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             interaction: repositoryState, standalone: standalone, undock: { [weak self] in self?.undock() },
             notifications: notificationService,
             showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
-            showSummary: { [weak self] in self?.showSummary() }
+            showSummary: { [weak self] in self?.showSummary() }, branches: branches
         )
         return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view }
     }
@@ -216,7 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { togglePopover() }
     }
 
+    private var pendingRedock: UUID?
+
     private func togglePopover(preservingSelection: Bool = false) {
+        pendingRedock = nil
         guard let button = statusItem?.button else { return }
         applications.refresh()
         popoverPresentation.toggle(relativeTo: button, preservingSelection: preservingSelection)
@@ -239,8 +248,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func redock() {
         guard let window = mainWindow.window else { return }
         window.close()
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.repositoryState.isStandalone, !self.popoverPresentation.popover.isShown else { return }
+        // Let AppKit finish switching activation policy. Its resign-active
+        // notification can otherwise dismiss the newly presented popover.
+        let request = UUID()
+        pendingRedock = request
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) { [weak self] in
+            guard let self, self.pendingRedock == request, !self.repositoryState.isStandalone,
+                  !self.popoverPresentation.popover.isShown else { return }
             self.togglePopover(preservingSelection: true)
         }
     }
