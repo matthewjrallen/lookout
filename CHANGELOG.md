@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.2
+
+- Pick separate Light and Dark themes that follow the System, Light or Dark appearance setting.
+- Browse searchable Lookout previews and optionally import a local Rex theme catalogue.
+- Keep existing theme choices as recoverable legacy selections and refine contrast across imported palette surfaces.
+
 ## 0.5.1
 
 - Replaced horizontal Settings tabs with a macOS-style sidebar with coloured category icons and keyword search.

@@ -304,7 +304,8 @@ struct GitOperationsWindowTests {
         try click("Trail Guide")
         try await waitFor { toolbarBelow("Trail Guide") }
         for theme in ColourTheme.allCases where theme != .native {
-            preferences.appearance.theme = theme
+            preferences.appearance.darkTheme = theme.id
+            preferences.appearance.lightTheme = theme.id
             try await expectText(in: window, ["Trail Guide", "Clean and synchronised", "Terminal"])
             #expect(toolbarBelow("Trail Guide"))
         }

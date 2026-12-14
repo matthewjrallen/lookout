@@ -410,6 +410,8 @@ struct AboutView: View {
             Divider()
             Text("Updates powered by Sparkle. Repository status provided by Git.")
                 .font(.caption).foregroundStyle(.secondary)
+            Link("Optional palettes from Rex by Superlogical", destination: URL(string: "https://www.superlogical.com/rex")!)
+                .font(.caption)
             Text("Global shortcuts use KeyboardShortcuts by Sindre Sorhus (MIT).")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {

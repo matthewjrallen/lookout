@@ -12,9 +12,11 @@ struct AppearanceTests {
 
         let preferences = Preferences(defaults: defaults)
         for theme in ColourTheme.allCases {
-            preferences.appearance.theme = theme
-            #expect(defaults.string(forKey: "appearance.theme") == theme.id)
-            #expect(Preferences(defaults: defaults).appearance.theme == theme)
+            preferences.appearance.lightTheme = theme.id
+            preferences.appearance.darkTheme = ColourTheme.native.id
+            #expect(defaults.string(forKey: "appearance.lightTheme") == theme.id)
+            #expect(Preferences(defaults: defaults).appearance.lightTheme == theme.id)
+            #expect(Preferences(defaults: defaults).appearance.darkTheme == "native")
         }
         for mode in AppearanceMode.allCases {
             preferences.appearance.mode = mode
@@ -43,7 +45,7 @@ struct AppearanceTests {
         #expect(preferences.appearance == AppearancePreferences())
         #expect(defaults.persistentDomain(forName: suite) as NSDictionary? == previous)
 
-        preferences.appearance.theme = .cinder
+        preferences.appearance.darkTheme = ColourTheme.cinder.id
         preferences.appearance.mode = .dark
         preferences.appearance.gradientBackgrounds = false
         preferences.appearance = AppearancePreferences()
@@ -62,14 +64,14 @@ struct AppearanceTests {
         defaults.set("dark", forKey: "appearance.mode")
         defaults.set(false, forKey: "appearance.gradients")
         var appearance = Preferences(defaults: defaults).appearance
-        #expect(appearance.theme == .native)
+        #expect(appearance.lightTheme == "native" && appearance.darkTheme == "native")
         #expect(appearance.mode == .dark)
         #expect(!appearance.gradientBackgrounds)
 
         defaults.set("tidal", forKey: "appearance.theme")
         defaults.set("future-mode", forKey: "appearance.mode")
         appearance = Preferences(defaults: defaults).appearance
-        #expect(appearance.theme == .tidal)
+        #expect(appearance.lightTheme == "tidal" && appearance.darkTheme == "tidal")
         #expect(appearance.mode == .system)
     }
 }
