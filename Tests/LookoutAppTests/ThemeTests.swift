@@ -57,7 +57,8 @@ struct ThemeTests {
 
         for mode: AppearanceMode in [.dark, .light, .system] {
             preferences.appearance.mode = mode
-            preferences.appearance.theme = mode == .dark ? .fern : .cinder
+            preferences.appearance.darkTheme = ColourTheme.fern.id
+            preferences.appearance.lightTheme = ColourTheme.cinder.id
             for _ in 0..<25 {
                 if [first, second].allSatisfy({ $0.appearance?.name == mode.windowAppearance?.name }) { break }
                 try await Task.sleep(for: .milliseconds(20))
@@ -72,6 +73,55 @@ struct ThemeTests {
             #expect(first.contentViewController === firstHost)
             #expect(second.contentViewController === secondHost)
         }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_REX_TEST_FILE"] != nil))
+    func importedPaletteContrastAndGallery() throws {
+        let env = ProcessInfo.processInfo.environment
+        let source = try #require(env["LOOKOUT_REX_TEST_FILE"])
+        let themes = try ImportedTheme.loadRexCatalogue(Data(contentsOf: URL(fileURLWithPath: source)))
+        for theme in themes {
+            let dark = theme.scheme == .dark
+            let palette = ThemePalette(dark: dark, imported: theme)
+            #expect(palette.showsGradient)
+            #expect(!ThemePalette(dark: dark, reduceTransparency: true, imported: theme).showsGradient)
+            #expect(!ThemePalette(dark: dark, gradients: false, imported: theme).showsGradient)
+            #expect(ThemePalette(dark: dark, increasedContrast: true, imported: theme).usesNativeSurface)
+            var environment = EnvironmentValues()
+            environment.colorScheme = dark ? .dark : .light
+            for surface in [palette.background, palette.secondaryBackground, palette.card, palette.selectedRow, palette.gradientStart] {
+                for foreground in [palette.primaryText, palette.secondaryText] {
+                    let values = [surface, foreground].map { luminance($0.resolve(in: environment)) }.sorted()
+                    #expect((values[1] + 0.05) / (values[0] + 0.05) >= 4.49, "\(theme.name)")
+                }
+            }
+        }
+        guard let directory = env["LOOKOUT_REX_GALLERY_DIR"] else { return }
+        for kind in ImportedTheme.Scheme.allCases {
+            let renderer = ImageRenderer(content: gallery(themes.filter { $0.scheme == kind }, dark: kind == .dark))
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            let bytes = try #require(bitmap.representation(using: .png, properties: [:]))
+            try bytes.write(to: URL(fileURLWithPath: directory).appendingPathComponent("rex-\(kind.rawValue).png"))
+        }
+    }
+
+    private func gallery(_ themes: [ImportedTheme], dark: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(dark ? "Lookout · Dark palettes" : "Lookout · Light palettes")
+                .font(.title2.bold())
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(152), spacing: 12), count: 5), alignment: .leading, spacing: 13) {
+                ForEach(themes) { theme in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ThemePreview(palette: ThemePalette(dark: dark, imported: theme))
+                        Text(theme.name).font(.callout)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, dark ? .dark : .light)
     }
 
     private func makeWindow(_ preferences: Preferences) -> NSWindow {

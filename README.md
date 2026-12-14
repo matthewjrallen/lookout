@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.5.1 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.5.2 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -150,15 +150,12 @@ When you edit the links, Lookout can suggest the standard HTTPS address for a DD
 
 Choose **Preferred Browser** in Developer Tools. It applies to project websites and Git remote links opened from Lookout. **System Default** uses the browser configured in macOS. If a selected browser becomes unavailable, Lookout uses the system browser until the saved choice is available again or you select another. Use **Other…** to choose a compatible application.
 
-## Appearance and themes in 0.2.5
+## Appearance
 
-Open **Settings → Appearance** to choose **System**, **Light** or **Dark** and preview the colour themes. **Native** uses the macOS accent and materials. Dockyard supplies **Cinder**, **Fern**, **Tidal**, **Amethyst** and **Carbon**. Relay RSS supplies **Graphite**, **Ember**, **Phosphor**, **Glacier** and **Ultraviolet**.
+**Settings → Appearance** lets you select System, Light or Dark and choose a theme for each mode independently. Native is available in both modes. Existing colour theme selections carry forward as legacy choices.
 
-Themes apply immediately to the menu bar popover, repository inspector and Settings. Turn off **Gradient backgrounds** to keep the selected palette with flat surfaces. Lookout uses flat backgrounds with **Reduce Transparency** or **Increase Contrast**. Increase Contrast also uses native surfaces and stronger selection outlines. Git indicators keep their existing colours, labels and symbols.
+Use **Choose Theme File…** to read a local `themes.json` catalogue from [Rex by Superlogical](https://www.superlogical.com/rex). Lookout saves the adapted palettes locally so you can use them after Rex is removed. The Appearance picker searches by theme name and applies a selection live when its mode is active. Increase Contrast and Reduce Transparency suppress gradients. [Theme source and migration](docs/THEMES.md)
 
-Lookout saves the theme, appearance mode and gradient preference across launches and updates. Existing profiles start with **Native** and follow the system appearance. **Restore Appearance Defaults** resets these three settings. Menu bar icon and badge controls are in **Settings → General → Menu bar**.
-
-[All themes in Light](docs/releases/screenshots/0.2.5-themes-light.png) · [All themes in Dark](docs/releases/screenshots/0.2.5-themes-dark.png) · [Appearance Settings](docs/releases/screenshots/0.2.5-appearance-light.png) · [Repository Inspector](docs/releases/screenshots/0.2.5-inspector-dark.png)
 
 ## Notifications and reminders in 0.4.0
 

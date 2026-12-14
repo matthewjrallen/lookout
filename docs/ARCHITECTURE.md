@@ -121,3 +121,7 @@ Stash review uses the base, index, working and optional untracked trees. Apply u
 One resizable AppKit window hosts a SwiftUI sidebar and the selected content view. The Settings window has its own autosave frame and clamps the restored rectangle to an available display. The app delegate retains the window and shares it across the menu bar, standalone and notification entry points.
 
 The sidebar uses native list selection and filters an in-memory index of category names and keywords. Settings navigation persists only the category identifier. Selecting a result or opening Settings from a notification clears the filter. The window uses the existing theme environment and binds displayed pages to the shared preference and service instances.
+
+## Imported appearance palettes
+
+Appearance preferences store independent stable selection identifiers and a normalised local palette catalogue. Mode resolution uses the macOS colour scheme for System and the fixed scheme for Light or Dark. The existing window hosts observe these preferences through the shared themed scene. The importer reads a user-selected JSON file and normalises only interface roles into typed colour values. The themed environment adapts contrast and gradients without changing repository status semantics or service lifecycles. See [theme source and migration](THEMES.md).

@@ -3,7 +3,7 @@ import LookoutCore
 import SwiftUI
 
 struct ThemePalette {
-    let theme: ColourTheme
+    let isNative: Bool
     let increasedContrast: Bool
     let reduceTransparency: Bool
     let showsGradient: Bool
@@ -22,15 +22,42 @@ struct ThemePalette {
     let focus: Color
     let selectionHighlight: Color
 
-    var isNative: Bool { theme == .native }
     var usesNativeSurface: Bool { isNative || increasedContrast }
     var accentTint: Color? { isNative ? nil : accent }
 
     init(_ theme: ColourTheme = .native, dark: Bool = false, increasedContrast: Bool = false,
-         reduceTransparency: Bool = false, gradients: Bool = true) {
-        self.theme = theme
+         reduceTransparency: Bool = false, gradients: Bool = true, imported: ImportedTheme? = nil) {
+        isNative = theme == .native && imported == nil
         self.increasedContrast = increasedContrast
         self.reduceTransparency = reduceTransparency
+        if let imported, !increasedContrast {
+            let base = imported[.canvas]
+            let sidebar = imported[.sidebar]
+            let raised = imported[.raised]
+            let picked = imported[.selected].over(base)
+            let hoverSurface = imported[.hover].over(base)
+            let tinted = base.blended(with: imported[.accent], amount: 0.055)
+            showsGradient = gradients && !reduceTransparency
+            let surfaces = [base, sidebar, raised, imported[.surface], picked, hoverSurface]
+                + (showsGradient ? [tinted] : [])
+            let ink = imported[.text].readable(on: surfaces)
+            let accentInk = imported[.accent].readable(on: surfaces, minimum: 3)
+            accent = Color(token: accentInk)
+            secondaryAccent = Color(token: imported[.accent].readable(on: surfaces))
+            background = Color(token: base)
+            secondaryBackground = Color(token: sidebar)
+            gradientStart = Color(token: tinted)
+            gradientEnd = background
+            card = Color(token: raised)
+            selectedRow = Color(token: picked)
+            hover = Color(token: hoverSurface)
+            border = Color(token: imported[.stroke])
+            primaryText = Color(token: ink)
+            secondaryText = Color(token: imported[.secondary].readable(on: surfaces))
+            focus = Color(token: imported[.focus].readable(on: surfaces, minimum: 3))
+            selectionHighlight = focus
+            return
+        }
         let colours = theme.colours(dark: dark)
         let surfaces = increasedContrast ? nil : colours
         showsGradient = gradients && !reduceTransparency && surfaces != nil
@@ -103,6 +130,11 @@ private extension ColourTheme {
 }
 
 private extension Color {
+    init(token: ThemeColour) {
+        self.init(token.colorSpace == .displayP3 ? .displayP3 : .sRGB, red: token.red, green: token.green,
+                  blue: token.blue, opacity: token.alpha)
+    }
+
     init(hex: UInt32, mixedWith other: UInt32 = 0, amount: Double = 0) {
         func channel(_ shift: Int) -> Double {
             let base = Double(hex >> shift & 255)
@@ -134,12 +166,18 @@ struct ThemedScene<Content: View>: View {
 
     var body: some View {
         let appearance = preferences.appearance
-        let palette = ThemePalette(appearance.theme, dark: scheme == .dark,
+        let dark = appearance.isDark(systemIsDark: scheme == .dark)
+        let legacy = ColourTheme(rawValue: appearance.selection(dark: dark)) ?? .native
+        let palette = ThemePalette(legacy, dark: dark,
                                    increasedContrast: contrast == .increased, reduceTransparency: reduceTransparency,
-                                   gradients: appearance.gradientBackgrounds)
+                                   gradients: appearance.gradientBackgrounds, imported: appearance.importedTheme(dark: dark))
         content
             .tint(palette.accentTint)
             .environment(\.themePalette, palette)
+            .foregroundStyle(palette.primaryText, palette.secondaryText)
+            .background {
+                if !palette.usesNativeSurface { ThemeBackground(palette: palette) }
+            }
             .background {
                 WindowAppearance(mode: appearance.mode, blendsTitleBar: blendsTitleBar,
                                  titleBarColour: palette.usesNativeSurface ? nil : NSColor(palette.gradientStart))
