@@ -42,17 +42,18 @@ final class GitOperationsWindow {
 }
 
 extension GitAction {
-    var tint: Color {
+    func tint(in palette: ThemePalette) -> Color {
         switch self {
         case .fetch: .secondary
-        case .pull: .blue
-        case .push, .publish: .purple
+        case .pull: palette.git(.incoming)
+        case .push, .publish: palette.git(.outgoing)
         default: .accentColor
         }
     }
 }
 
 struct GitRepositoryActions: View {
+    @Environment(\.themePalette) private var palette
     let repository: Repository
     let isBusy: Bool
     var iconOnly = false
@@ -61,7 +62,7 @@ struct GitRepositoryActions: View {
     var body: some View {
         ForEach(GitAction.quick) { action in
             Button { run(action, repository) } label: {
-                if iconOnly { Image(systemName: action.symbol).foregroundStyle(action.tint) }
+                if iconOnly { Image(systemName: action.symbol).foregroundStyle(action.tint(in: palette)) }
                 else { Label(action.rawValue, systemImage: action.symbol) }
             }
                 .help(action.rawValue)
@@ -140,7 +141,7 @@ private struct GitPreviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Label(preview.title, systemImage: preview.action.symbol)
-                    .font(.title2.weight(.semibold)).foregroundStyle(preview.action == .fetch ? palette.primaryText : preview.action.tint)
+                    .font(.title2.weight(.semibold)).foregroundStyle(preview.action == .fetch ? palette.primaryText : preview.action.tint(in: palette))
                     .accessibilityAddTraits(.isHeader)
                 if preview.action == .pull {
                     Text("Pull fast-forwards the checked-out branch and updates its files only when the confirmed commits still match.")
@@ -338,6 +339,7 @@ private struct GitHistoryView: View {
 }
 
 private struct GitRecordList: View {
+    @Environment(\.themePalette) private var palette
     let entries: [GitOperationRecord]
     let inspect: (GitOperationRecord) -> Void
 
@@ -400,9 +402,9 @@ private struct GitRecordList: View {
 
     private func colour(for state: GitOperationState) -> Color {
         switch state {
-        case .succeeded: .green
-        case .failed: .red
-        case .skipped, .partial, .uncertain: .orange
+        case .succeeded: palette.git(.clean)
+        case .failed: palette.git(.conflict)
+        case .skipped, .partial, .uncertain: palette.git(.modified)
         default: .secondary
         }
     }

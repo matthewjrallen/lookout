@@ -38,7 +38,7 @@ struct InspectorCommitsView: View {
                             Label(kind == .incoming ? "Pull Incoming Commits" : "Push Outgoing Commits",
                                   systemImage: gitAction.symbol)
                         }
-                        .tint(gitAction.tint).disabled(actionDisabled).padding(.trailing, 10)
+                        .tint(gitAction.tint(in: palette)).disabled(actionDisabled).padding(.trailing, 10)
                     }
                 }
                 ThemeDivider()

@@ -64,13 +64,13 @@ The website editor reads bounded, regular DDEV configuration files off the main 
 
 ## Colour themes and appearance
 
-`LookoutCore/AppearancePreferences.swift` defines stable lowercase identifiers and the three appearance defaults. Lookout stores theme, mode and gradients in its existing defaults domain. Older profiles have no theme fields and open with Native, System and gradients enabled for colour themes. Unrecognised values fall back independently. Resetting Appearance leaves the monitor, developer tools, shortcuts, menu bar artwork and updater preferences intact.
+`LookoutCore/AppearancePreferences.swift` stores stable family identifiers, the optional split selection, mode and gradients in the existing defaults domain. Older profiles have no theme fields and open with Native, System and gradients enabled for colour themes. Unrecognised values fall back independently. Resetting Appearance leaves the monitor, developer tools, shortcuts, menu bar artwork and updater preferences intact.
 
 Each hosted popover or window observes appearance through `ThemedScene` in `Lookout/Theme.swift`. The SwiftUI palette environment resolves semantic tokens from the effective colour scheme and accessibility settings. An AppKit view applies appearance to its own window and clears the override in System mode. This keeps existing windows, list selection and task identities in place. The menu bar artwork itself follows the system menu bar. The appearance fields are outside monitoring and inspector request inputs.
 
-Add a case with a stable identifier and title in `ColourTheme`, then add its light and dark entries in `Theme.swift`. The preview grid reads the case list automatically. Dockyard supplies exact accent, gradient and surface colours for Cinder, Fern, Tidal, Amethyst and Carbon. Relay RSS supplies the exact ink and base surface colours for Graphite, Ember, Phosphor, Glacier and Ultraviolet. Lookout derives the supporting Relay colours from those values. Distil’s system, light and dark preference was reviewed as a native control reference.
+`LookoutCore/ColourThemes.swift` defines paired sRGB seeds for the ten built-in families. It derives supporting surfaces, focus, selection and readable foregrounds once for each pair. Semantic Git inks use separate hue anchors and are checked against the theme’s surfaces. Native and Increase Contrast use system colours. Lookout’s native diff view retains its plus and minus markers and system diff colours.
 
-The Native palette leaves controls and the popover material to macOS. Increase Contrast uses native surfaces and stronger selection cues. Reduce Transparency keeps surfaces opaque. Both settings disable gradients. Background, list and control tokens leave the diff text surface and Git status colours under their existing semantic styles.
+Appearance preferences use a single family by default. An optional split preserves independent Light and Dark selections. The themed scene resolves the current palette from either macOS appearance or the forced appearance mode. Existing hosted windows observe the same preferences without changing application activation or restarting their services. A one-time migration resolves saved identifiers and discards the obsolete Lookout cache. No parser or file access is required. [Theme catalogue and migration](THEMES.md)
 
 ## Explicit Git operations
 
@@ -121,7 +121,3 @@ Stash review uses the base, index, working and optional untracked trees. Apply u
 One resizable AppKit window hosts a SwiftUI sidebar and the selected content view. The Settings window has its own autosave frame and clamps the restored rectangle to an available display. The app delegate retains the window and shares it across the menu bar, standalone and notification entry points.
 
 The sidebar uses native list selection and filters an in-memory index of category names and keywords. Settings navigation persists only the category identifier. Selecting a result or opening Settings from a notification clears the filter. The window uses the existing theme environment and binds displayed pages to the shared preference and service instances.
-
-## Imported appearance palettes
-
-Appearance preferences store independent stable selection identifiers and a normalised local palette catalogue. Mode resolution uses the macOS colour scheme for System and the fixed scheme for Light or Dark. The existing window hosts observe these preferences through the shared themed scene. The importer reads a user-selected JSON file and normalises only interface roles into typed colour values. The themed environment adapts contrast and gradients without changing repository status semantics or service lifecycles. See [theme source and migration](THEMES.md).
