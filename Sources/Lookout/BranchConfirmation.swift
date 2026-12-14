@@ -21,75 +21,111 @@ struct BranchConfirmation: View {
             Label(plan?.action.rawValue ?? initial.action.rawValue, systemImage: initial.action.symbol)
                 .font(.title2.bold())
             if let snapshot {
-                let tree = plan?.tree ?? snapshot.tree
-                Text(repository.name + "  ·  " + tree.branchLabel + "  ·  " + (tree.head.map { String($0.prefix(10)) } ?? "No commit"))
-                    .font(.headline).textSelection(.enabled)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label(tree.isClean ? "Clean working tree and index" :
-                            "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked",
-                              systemImage: tree.isClean ? "checkmark.circle" : "pencil.line")
-                        Divider()
-                        if let plan { summary(plan) } else {
-                            inputs(snapshot)
-                            if let warning = snapshot.warning { Label(warning, systemImage: "exclamationmark.triangle") }
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
-                }
-            } else if problem == nil { ProgressView("Checking repository…") }
-            Spacer(minLength: 0)
-            if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).textSelection(.enabled) }
-            Divider()
-            HStack {
-                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                Button("Inspect Changes") { windows.inspect(repository) }
-                Spacer()
-                if preparing { ProgressView().controlSize(.small) }
-                if let plan {
-                    Button("Back") { self.plan = nil; problem = nil }
-                    Button(plan.action.rawValue, role: destructive ? .destructive : nil) {
-                        if windows.queue.confirm(plan) {
-                            close()
-                            windows.activity()
-                        } else { problem = "The queue or preferences changed. Review again." }
-                    }
-                    .buttonStyle(.borderedProminent).disabled(windows.queue.isBusy)
-                } else {
-                    Button("Review…") { preparing = true }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(snapshot == nil || snapshot?.warning != nil || preparing || windows.queue.isBusy)
-                }
+                details(snapshot)
+            } else if problem == nil {
+                ProgressView("Checking repository…")
             }
+            Spacer(minLength: 0)
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).textSelection(.enabled)
+            }
+            Divider()
+            controls
         }
         .padding(20)
-        .task {
-            do {
-                let value = try await windows.queue.intelligence.snapshot(repository, rules: windows.preferences.branches.rules(repository),
-                                                                            includeMerged: false)
-                var draft = initial
-                if initial.action == .publish {
-                    draft.name = value.tree.branch ?? ""
-                    draft.remote = value.remotes.count == 1 ? value.remotes[0] : ""
+        .task { await loadSnapshot() }
+        .task(id: preparing) { await prepareReview() }
+    }
+
+    @ViewBuilder private func details(_ snapshot: BranchSnapshot) -> some View {
+        let tree = plan?.tree ?? snapshot.tree
+        let revision = tree.head.map { String($0.prefix(10)) } ?? "No commit"
+        Text("\(repository.name)  ·  \(tree.branchLabel)  ·  \(revision)")
+            .font(.headline).textSelection(.enabled)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                let changes = "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked"
+                Label(tree.isClean ? "Clean working tree and index" : changes,
+                      systemImage: tree.isClean ? "checkmark.circle" : "pencil.line")
+                Divider()
+                if let plan {
+                    summary(plan)
+                } else {
+                    inputs(snapshot)
+                    if let warning = snapshot.warning {
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                    }
                 }
-                draft.saveFirst = draft.switches && !value.tree.isClean
-                draft.includeUntracked = draft.saveFirst || windows.preferences.branches.includeUntracked
-                draft.restoreIndex = windows.preferences.branches.restoreIndex
-                if draft.saveFirst { draft.message = "\(value.tree.branchLabel) · \(Date().formatted())" }
-                request = draft
-                snapshot = value
-                preparing = [.drop, .deleteBranch].contains(draft.action) || (draft.action == .switchBranch && !draft.saveFirst)
-            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 4)
         }
-        .task(id: preparing) {
-            guard preparing else { return }
-            let draft = request
-            defer { preparing = false }
-            do {
-                let approved = try await windows.queue.service.review(draft, in: repository, rules: windows.preferences.branches.rules(repository))
-                guard !Task.isCancelled, draft == request else { return }
-                problem = nil
-                plan = approved
-            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
+            Button("Inspect Changes") { windows.inspect(repository) }
+            Spacer()
+            if preparing { ProgressView().controlSize(.small) }
+            if let plan {
+                Button("Back") {
+                    self.plan = nil
+                    problem = nil
+                }
+                Button(plan.action.rawValue, role: destructive ? .destructive : nil) {
+                    if windows.queue.confirm(plan) {
+                        close()
+                        windows.activity()
+                    } else {
+                        problem = "The queue or preferences changed. Review again."
+                    }
+                }
+                .buttonStyle(.borderedProminent).disabled(windows.queue.isBusy)
+            } else {
+                Button("Review…") { preparing = true }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(snapshot == nil || snapshot?.warning != nil || preparing || windows.queue.isBusy)
+            }
+        }
+    }
+
+    @MainActor
+    private func loadSnapshot() async {
+        do {
+            let rules = windows.preferences.branches.rules(repository)
+            let value = try await windows.queue.intelligence.snapshot(repository, rules: rules, includeMerged: false)
+            var draft = initial
+            if initial.action == .publish {
+                draft.name = value.tree.branch ?? ""
+                draft.remote = value.remotes.count == 1 ? value.remotes[0] : ""
+            }
+            draft.saveFirst = draft.switches && !value.tree.isClean
+            draft.includeUntracked = draft.saveFirst || windows.preferences.branches.includeUntracked
+            draft.restoreIndex = windows.preferences.branches.restoreIndex
+            if draft.saveFirst { draft.message = "\(value.tree.branchLabel) · \(Date().formatted())" }
+            request = draft
+            snapshot = value
+            preparing = [.drop, .deleteBranch].contains(draft.action) || (draft.action == .switchBranch && !draft.saveFirst)
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+
+    @MainActor
+    private func prepareReview() async {
+        guard preparing else { return }
+        let draft = request
+        defer { preparing = false }
+        do {
+            let rules = windows.preferences.branches.rules(repository)
+            let approved = try await windows.queue.service.review(draft, in: repository, rules: rules)
+            guard !Task.isCancelled, draft == request else { return }
+            problem = nil
+            plan = approved
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
         }
     }
 
