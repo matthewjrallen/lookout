@@ -5,7 +5,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class GitOperationsWindow {
-    enum Page: String, CaseIterable { case activity = "Activity", history = "History" }
+    enum Page: String, CaseIterable { case activity = "Activity", history = "History", github = "GitHub History" }
+    weak var github: GitHubStore?
     var page = Page.activity
     private var window: NSWindow?
 
@@ -86,13 +87,15 @@ private struct GitOperationsView: View {
         VStack(spacing: 0) {
             Picker("Git Operations", selection: $window.page) {
                 ForEach(GitOperationsWindow.Page.allCases, id: \.self) { page in
-                    Text(page.rawValue).tag(page)
+                    if page != .github || window.github?.user != nil { Text(page.rawValue).tag(page) }
                 }
             }
-            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 240)
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 350)
             .padding(12)
             ThemeDivider()
-            if window.page == .history {
+            if window.page == .github, let github = window.github {
+                GitHubHistory(store: github)
+            } else if window.page == .history {
                 GitHistoryView(operations: operations, inspect: inspectRecord)
             } else if let preview = operations.preview {
                 GitPreviewView(preview: preview, operations: operations, preferences: preferences, inspect: inspect)

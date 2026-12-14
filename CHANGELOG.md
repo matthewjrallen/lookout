@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- Added optional github.com integration through GitHub CLI or a Keychain-backed personal access token.
+- Added a shared dashboard, repository associations, compact counts and branch-specific workflow and pull request links.
+- Added issue and milestone editing, pull request creation and reviews, and confirmed merges with fresh head and policy checks.
+- Added read-only Actions jobs and logs, release browsing, editable local Codex prompts and opt-in GitHub notifications.
+- Added session caching, rate-limit handling and sanitised GitHub history alongside Git Operation History.
+
 ## 0.5.3
 
 - Added ten original, built-in theme families with matching Light and Dark palettes. Ember Coast appears first after Native.

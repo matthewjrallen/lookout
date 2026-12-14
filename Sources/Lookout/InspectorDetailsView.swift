@@ -54,6 +54,7 @@ struct InspectorDetailsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 diagnostics
+                GitHubRepositoryActions(repository: repository, inspector: true)
                 group("General") {
                     value("Repository", repository.name)
                     value("Repository Path", repository.path)

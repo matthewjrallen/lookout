@@ -284,3 +284,50 @@ The lowest measured contrast ratios across custom palettes were 4.51:1 for suppo
 The dock toolbar returned the packaged app to menu bar mode with the Inspector still open. The simulated status-item press was accepted and the attention label showed three repositories. The automation could not inspect the resulting popover, so physical status-item and global shortcut interaction remain manual checks. VoiceOver, Intel and macOS 14 runtime checks and installation over 0.5.2 also remain outstanding.
 
 The mounted universal DMG passed the checksum, strict bundle signing, bundled notes and Applications shortcut checks. Both app and Sparkle slices are present and the app targets macOS 14. The existing Sparkle identity verified a temporary build 18 appcast, archive and versioned notes with all 16 earlier feed items retained. The review DMG is ad-hoc signed and unnotarised.
+
+## GitHub integration in 0.6.0
+
+Run the serial suite, then the native suite on a logged-in Mac. Check for completion lines from both targets. The macOS test host can exit between window suites even if the shell reports success. Use the separate groups below when needed.
+
+```sh
+scripts/test.sh --no-parallel
+LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel
+LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel --filter GitOperationsWindowTests
+LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel --filter 'InspectorWindowTests|MainWindowPresentationTests|MenuBarAppearanceTests|NotificationServiceTests|PopoverPresentationTests|RepositoryStatusTests|SettingsNavigationTests|ThemeTests'
+LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel --filter GitHub
+```
+
+The standard GitHub tests inject a transport, account store and clock. Real credentials are unnecessary. Fixtures cover remote association, mixed issue pages and search, structured issue status, conditional requests, rate limits, sanitised failures, stale edits, issue and milestone mutations, fork heads, duplicate prevention, review identity, partial creation, merge method, head, queue and policy rejection, uncertain writes, workflow identity, download isolation, release metadata, notifications, prompts and large collections. The AppKit test hosts the application’s SwiftUI views with a synthetic repository checker and API. Set `LOOKOUT_SCREENSHOT_DIR` to an existing empty directory for native captures.
+
+Two additional tests require explicit local opt-in. `LOOKOUT_KEYCHAIN_TEST=1` exercises an isolated, randomly named Keychain service with a disposable value. `LOOKOUT_GITHUB_READ_TEST=1` checks an already authenticated GitHub CLI account and reads public Lookout resources, including a GraphQL query. Run either with `scripts/test.sh --no-parallel --filter GitHubTests`. These tests do not perform live GitHub mutations.
+
+For live acceptance, use an explicitly designated disposable repository and a test account. Check token expiry and lost private access, paginated mixed issues and PRs, simultaneous edits from another client, metadata denial after creation, review from a second account, a changed head during confirmation and a protected merge. Verify an offline refresh retains stale data, writes are disabled and the Git badge still follows local changes. Reconnect, change account, clear the cache and disconnect. Check that private items and draft text never cross sessions. Confirm a real Notification Centre click opens the expected item and has no write side effects. Do not use development projects as write fixtures.
+
+### Native captures
+
+These are native views with disposable data in Ember Coast Light and Dark. The account and project details are fictional.
+
+| Area | Views |
+| --- | --- |
+| Connection | [Settings](releases/screenshots/0.6.0-settings.png) · [Account](releases/screenshots/0.6.0-account.png) |
+| Monitoring | [Overview](releases/screenshots/0.6.0-overview.png) · [Repository indicators](releases/screenshots/0.6.0-indicators.png) |
+| Issues | [Across repositories](releases/screenshots/0.6.0-issues.png) · [Details](releases/screenshots/0.6.0-issue.png) · [Create](releases/screenshots/0.6.0-create-issue.png) |
+| Planning | [Milestone](releases/screenshots/0.6.0-milestone.png) · [Prompt editor](releases/screenshots/0.6.0-prompt.png) |
+| Pull requests | [List](releases/screenshots/0.6.0-pulls.png) · [Details](releases/screenshots/0.6.0-pull.png) · [Create](releases/screenshots/0.6.0-create-pull.png) · [Merge confirmation](releases/screenshots/0.6.0-merge.png) |
+| Delivery | [Runs](releases/screenshots/0.6.0-actions.png) · [Failed job log](releases/screenshots/0.6.0-logs.png) · [Release](releases/screenshots/0.6.0-release.png) |
+
+### 0.6.0 review results
+
+On 14 December 2026, macOS 27.0.1 on Apple Silicon reported 105 core and 42 app tests in the standard serial run, with five optional core benchmarks and 14 opt-in app tests skipped. Existing preference, theme migration, Git monitoring, worktree, status and operation tests passed. A combined native run stopped during the Inspector suite without a final app summary. Splitting the app suites produced complete results with all 42 passing (19 + 23). The latter group enabled read-only GitHub and disposable Keychain checks.
+
+Authenticated reads returned 2 issues, 18 pull requests, 84 workflow runs, no milestones and 17 releases from the public Lookout repository. The GraphQL read and temporary Keychain round trip passed. A copy of the packaged app with an isolated bundle identifier detected GitHub CLI, connected, distinguished a local fixture from a GitHub remote, opened the dashboard, searched and displayed an issue, validated and discarded a draft and listed merged pull requests. Closing secondary windows returned to the standalone repository list. The review profile was disconnected.
+
+| 5,000 synthetic records | Decode | Search and sort |
+| --- | ---: | ---: |
+| Issues | 47.1 ms | 24.9 ms |
+| Pull requests | 51.5 ms | 24.6 ms |
+| Workflow runs | 32.9 ms | 30.2 ms |
+
+These single-run measurements exclude network requests and rendering. The local DMG passed checksum and image verification. A read-only mount contained the matching executable and Applications shortcut. The ad-hoc signatures verified. The app and Sparkle contain arm64 and x86_64 slices and the app targets macOS 14 on both.
+
+Write operations used mocks. Live token and private-repository access, protected merges and fork publication, real Notification Centre clicks, a full VoiceOver pass, Intel execution, macOS 14 execution and a Sparkle upgrade remain unverified.

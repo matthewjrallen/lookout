@@ -27,6 +27,7 @@ struct PopoverView: View {
     var showSummary: () -> Void = {}
     var branches: BranchWindows? = nil
 
+    @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<Feedback?> private var feedback: Feedback?
@@ -144,6 +145,10 @@ struct PopoverView: View {
                     .font(.caption).foregroundStyle(palette.secondaryText)
             }
             Spacer()
+            if let github, github.settings.enabled && github.settings.button {
+                Button { github.open() } label: { Image(systemName: "point.3.connected.trianglepath.dotted").frame(width: 20, height: 20) }
+                    .help("GitHub Dashboard").accessibilityLabel("GitHub Dashboard")
+            }
             Button(action: monitor.refresh) {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
@@ -383,6 +388,9 @@ struct PopoverView: View {
                 }
             }
             .padding(.trailing, 6)
+            if let github, github.user != nil, expanded || github.settings.collapsed {
+                GitHubIndicators(store: github, repository: repository)
+            }
             if expanded {
                 ThemeDivider().padding(.horizontal, 10)
                 repositoryToolbar(repository, favourite: favourite)
@@ -506,6 +514,7 @@ struct PopoverView: View {
             if let url = URL(string: $0) { openWebsite(url) }
         }
         Divider()
+        GitHubRepositoryActions(repository: repository)
         websiteActions(repository).menuItems
         if let notifications {
             RepositoryNotificationMenu(repository: repository, preferences: preferences, service: notifications)

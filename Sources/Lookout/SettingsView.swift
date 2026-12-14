@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
+    @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
     let monitor: Monitor
     let updates: Updates
@@ -168,6 +169,7 @@ struct SettingsView: View {
         case .folders: monitoring
         case .exclusions: ExclusionsSettings(preferences: preferences, monitor: monitor)
         case .tools: DeveloperToolsSettings(applications: applications)
+        case .github: if let github { GitHubSettingsView(store: github) }
         case .git: if let gitOperations { gitSettings(gitOperations) }
         case .branches: branches
         case .repositories: repositorySettings

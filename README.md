@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.5.3 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.6.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -31,6 +31,12 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 - **Standalone window** — undock the repository interface from the menu bar into a resizable window.
 - **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
 - **Automatic updates** — receive signed application updates through Sparkle from the first release.
+
+## GitHub in 0.6.0
+
+Open **Settings → GitHub** to connect GitHub CLI or a fine-grained token. Use the connected-points button to browse monitored github.com repositories in one dashboard. Local checks, Git actions, the attention badge and other hosting providers work without an account.
+
+The [GitHub guide](docs/GITHUB.md) covers permissions, repository associations, paging, issue and milestone editing, pull requests, Actions, releases, prompts, notifications and known limitations.
 
 ## Repository statuses
 
@@ -218,6 +224,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.4.0](#040--notifications-and-reminders) | Notifications and reminders |
 | [0.5.0](#050--branch-intelligence) | Branch intelligence |
 | [0.6.0](#060--github-integration) | GitHub integration |
+| [0.6.5](#065--commit-and-working-tree-management) | Commit and working tree management |
 | [0.7.0](#070--personalisation-and-organisation) | Personalisation and organisation |
 | [0.8.0](#080--repository-health-and-insights) | Repository health and insights |
 | [0.9.0](#090--developer-ecosystem-integration) | Developer ecosystem integration |
@@ -355,13 +362,31 @@ Improve awareness of local and remote branch states.
 
 Bring GitHub project activity into Lookout while keeping core Git monitoring provider-independent.
 
-- [ ] Optional authentication through GitHub CLI or a securely stored token.
-- [ ] Display pull requests, review status and associated local branches.
-- [ ] Display GitHub Actions workflow results and highlight failures.
-- [ ] Show open issue counts and quick links to issues, milestones, releases and pull requests.
-- [ ] Detect merged pull requests associated with local branches.
-- [ ] Support public and authorised private repositories.
-- [ ] Cache API responses and respect rate limits; remain usable without GitHub authentication.
+- [x] Connect an existing GitHub CLI account and browse GitHub data independently of Git monitoring.
+- [x] Resolve upstream, custom and fork remotes, sharing data between worktrees.
+- [x] Show a shared dashboard, repository indicators and issue, pull request, Actions, milestone and release views.
+- [x] Page through issues, search and filter loaded results, and distinguish issues from pull requests.
+- [x] Prepare issue edits, comments, assignments, labels, milestones and closure reasons with stale-edit checks.
+- [x] Associate pull requests with repository and branch identities. Display draft, review, checks and merged states.
+- [x] Prepare pull requests, reviews and explicit head-checked merges. Reject unsupported or uncertain conditions.
+- [x] Inspect workflow jobs, steps and bounded plain-text logs. Browse release notes and assets.
+- [x] Preview editable local Codex prompts for issues, selections, milestones and workflow failures.
+- [x] Use conditional requests, back off on rate limits and keep local Git available offline.
+- [ ] Verify live fine-grained token access and revocation against a private test repository.
+- [ ] Verify authorised live writes, fork publication and protected merges in disposable repositories.
+- [ ] Verify notification clicks from macOS Notification Centre through to the selected item.
+
+### 0.6.5 — Commit and working tree management
+
+- [ ] Stage individual files.
+- [ ] Unstage individual files.
+- [ ] Stage all eligible changes.
+- [ ] Review staged and unstaged diffs.
+- [ ] Create commits.
+- [ ] Commit and push with confirmation.
+- [ ] Support appropriate commit message templates.
+- [ ] Respect Git hooks and signing preferences.
+- [ ] Consider safely amending unpublished commits.
 
 ### 0.7.0 — Personalisation and organisation
 
