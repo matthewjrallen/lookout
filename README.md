@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.4.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.5.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -81,6 +81,20 @@ Operations continue if you close the popover. Open **Git Operation History** fro
 
 Lookout uses installed Git, existing credentials and SSH configuration. Complete any interactive authentication in your terminal. Git hooks and filters can run local code as part of the operation. Lookout skips ambiguous remotes, unsafe fetch mappings, missing upstreams and conflicting Git operations. Pull and bulk push also skip working trees with index flags that hide changes from Git status. Submodules qualify independently, and a parent pull can change a Git pointer while the child working tree stays on its previous commit. Review parent and child results before continuing when both are selected.
 
+## Branches and stashes in 0.5.0
+
+Click the branch beside a repository name in the popover or standalone window. Search and use the arrow keys and Return to review a switch. **More**, the selector and **Inspector → Branches** open the same managers. Use **Settings → Git Operations → Branches and Stashes** to control suggestions, selectors, counts, tip age and stash defaults.
+
+- **Switch** checks the index, working tree, hidden changes, ignored paths, current operations and other worktrees. A detached commit without a local branch or tag needs a branch before you switch away. For an unborn branch, make the first commit outside Lookout.
+- **Create New Branch** defaults to HEAD and an immediate switch. You can choose another branch or an unambiguous commit hash and stay on your current branch. A remote selection creates a local branch tracking that exact remote. Choose a different name or review a switch to an existing local branch.
+- **Publish Branch** checks the selected push destination online, creates one new remote branch from the checked-out unpublished tip and verifies upstream setup. Tracking and publication require a standard remote branch mapping. If setup fails after publication, verify the destination before configuring the upstream separately.
+- **Branch Manager** compares tips against the selected reference or a known remote HEAD. Use the sliders to choose a branch if the default is unknown, protect comma-separated local names or override the global 30-day threshold. A tip date estimates age only. Upstream incoming and outgoing counts remain separate. Local tracking refs can lag the server. **Refresh Remote Branches** fetches without pruning. **Check Upstream on Remote** distinguishes a missing local ref from absence in the server’s advertisement. The server can hide refs.
+- **Delete Merged Local Branch** requires an unprotected, unused local tip reachable from the named comparison. Verify that reference is trusted and up to date. Git can still refuse ordinary deletion. Age, an upstream match or a squash merge alone cannot qualify a branch.
+- **Stash Manager** lists saved work shared by linked worktrees. Inspect staged, unstaged and untracked files and the combined patch. **Create Stash** removes selected changes from the working tree. **Stash and Switch** includes untracked files by default and verifies the stash and clean state before switching. A failed switch leaves the stash available. Save submodule and nested-repository work separately.
+- **Apply Stash** requires a clean checkout. Optionally restore staged changes. Git may leave conflicts to resolve in your editor. The stash remains until you explicitly confirm deletion, which may make the work unrecoverable in every linked worktree.
+
+Keep other Git clients idle during writes. Lookout coordinates its own commands and checks the confirmed state again. Other clients can still race a Git command. Review partial or uncertain results in **Git Operation History** before taking further action. Lookout never retries writes automatically. Branch reminders resume from previous observations. Stashing can clear a working-tree reminder without committing or pushing anything. Branch age and stashes do not add alerts or attention counts.
+
 ## Developer workflow in 0.1.0
 
 Click a repository’s editor icon or use its actions menu to open its working-tree root in your editor, Finder or a terminal. The menu also has options to open a remote in your browser, copy paths and remote links, refresh one repository, pin it, pause monitoring or exclude it. Lookout uses the current upstream remote when available, then `origin`, then a sole remote. If several remotes are available, the menu lets you choose.
@@ -107,7 +121,7 @@ Search by name, path, branch, remote or monitored folder. Filter by status or fa
 
 Recent Activity uses observed changes in the working-tree status or branch, with the latest local commit time as a fallback. Recent Local Commit uses the current HEAD commit date. Lookout uses cached monitoring data for the list and keeps worktrees as separate entries.
 
-The checked-out branch appears beside the repository name, above Git status and counts. Hover over the branch to see its full name. Click the name, branch or status area to show or hide the row’s toolbar for the editor, terminal, Finder, remote repository, Copy and More. The information button and eligible Git shortcut work in either state. With the summary button focused, Space toggles the toolbar.
+The checked-out branch appears beside the repository name, above Git status and counts. Hover over the branch to see its full name. Click the repository name or status area to show or hide the row’s toolbar for the editor, terminal, Finder, remote repository, Copy and More. The information button and eligible Git shortcut work in either state. With the summary button focused, Space toggles the toolbar.
 
 ### Keyboard shortcuts
 
@@ -328,12 +342,15 @@ Help prevent forgotten changes, particularly at the end of the working day.
 
 Improve awareness of local and remote branch states.
 
-- [ ] Display local and remote branches.
-- [ ] Identify stale branches and deleted remote tracking branches.
-- [ ] Detect detached HEAD, merges, rebases and conflicts in detail.
-- [ ] Compare the current branch against the configured default branch.
-- [ ] Display stash counts and stash information.
-- [ ] Safely switch branches after checking for potential conflicts with local changes.
+- [x] Display local and remote branches.
+- [x] Flag potentially stale branches and missing tracking refs. Check remote availability explicitly.
+- [x] Detect detached HEAD, merges, rebases and conflicts in detail.
+- [x] Compare the current branch against the configured default branch.
+- [x] Display stash counts and stash information.
+- [x] Safely switch branches after checking for potential conflicts with local changes.
+- [x] Create local branches, track remote branches and publish to new destinations.
+- [x] Review integrated local branches and confirm individual deletion.
+- [x] Inspect, create, apply and explicitly delete individual stashes. Save work before switching.
 
 ### 0.6.0 — GitHub integration
 

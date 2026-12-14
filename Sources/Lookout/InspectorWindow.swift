@@ -23,12 +23,13 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     private let performGitAction: (GitAction, Repository) -> Void
     private let showGitHistory: () -> Void
     private let notifications: NotificationService?
+    private let branches: BranchWindows?
     private var navigation: [String: InspectorNavigation] = [:]
 
     init(monitor: Monitor, preferences: Preferences, applications: DeveloperApplications,
          inspector: RepositoryInspector = RepositoryInspector(), frameName: String = "Repository Inspector",
          gitOperations: GitOperationQueue? = nil, performGitAction: @escaping (GitAction, Repository) -> Void = { _, _ in },
-         showGitHistory: @escaping () -> Void = {}, notifications: NotificationService? = nil) {
+         showGitHistory: @escaping () -> Void = {}, notifications: NotificationService? = nil, branches: BranchWindows? = nil) {
         self.monitor = monitor
         self.preferences = preferences
         self.applications = applications
@@ -38,6 +39,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         self.performGitAction = performGitAction
         self.showGitHistory = showGitHistory
         self.notifications = notifications
+        self.branches = branches
     }
 
     @discardableResult
@@ -52,6 +54,11 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         return window
+    }
+
+    func showChanges(_ repository: Repository) {
+        present(repository)
+        navigation[repository.path]?.changes = UUID()
     }
 
     func editWebsites(for repository: Repository) {
@@ -75,7 +82,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
                                  applications: applications, inspector: inspector,
                                  editWebsites: { [weak self] in self?.editWebsites(for: $0) }, navigation: navigation,
                                  gitOperations: gitOperations, performGitAction: performGitAction,
-                                 showGitHistory: showGitHistory, notifications: notifications)
+                                 showGitHistory: showGitHistory, notifications: notifications, branches: branches)
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
@@ -118,6 +125,7 @@ final class InspectorNavigation {
         let previewID: UUID?
     }
     var request: Request?
+    var changes = UUID()
 }
 
 struct InspectorView: View {
@@ -132,6 +140,7 @@ struct InspectorView: View {
     let performGitAction: (GitAction, Repository) -> Void
     let showGitHistory: () -> Void
     var notifications: NotificationService? = nil
+    var branches: BranchWindows?
 
     @Environment(\.themePalette) private var palette
     @ViewState<Section> private var section = .changes
@@ -140,7 +149,7 @@ struct InspectorView: View {
     @ViewState<String?> private var actionError: String?
 
     private enum Section: String, CaseIterable, Identifiable {
-        case changes = "Changes", history = "History", incoming = "Incoming", outgoing = "Outgoing", details = "Details"
+        case changes = "Changes", history = "History", incoming = "Incoming", outgoing = "Outgoing", branches = "Branches", details = "Details"
         var id: Self { self }
 
         var range: InspectionRange.Kind? { InspectionRange.Kind(rawValue: rawValue) }
@@ -167,6 +176,8 @@ struct InspectorView: View {
                 } else if !available {
                     ContentUnavailableView("Repository Unavailable", systemImage: "externaldrive.badge.exclamationmark",
                                            description: Text("Check Details for monitoring and recovery information."))
+                } else if section == .branches, let branches {
+                    BranchManager(initial: repository, windows: branches, embedded: true)
                 } else if let kind = section.range {
                     InspectorCommitsView(repository: repository, kind: kind, inspector: inspector,
                                          options: preferences.diffOptions, reload: reload, copy: copy,
@@ -181,6 +192,7 @@ struct InspectorView: View {
                                          reload: reload, copy: copy, open: openChangedFile)
                 }
             }
+            .id([repository.tree?.branch, repository.tree?.head])
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let feedback {
                 ThemeDivider()
@@ -196,6 +208,7 @@ struct InspectorView: View {
         } message: {
             Text(actionError ?? "")
         }
+        .onChange(of: navigation.changes) { section = .changes }
         .onChange(of: navigation.request, initial: true) {
             if let kind = navigation.request?.kind, let selected = Section(rawValue: kind.rawValue) {
                 section = selected
@@ -241,7 +254,7 @@ struct InspectorView: View {
             }
             HStack {
                 Picker("Inspector Section", selection: $section) {
-                    ForEach(Section.allCases) { item in Text(item.rawValue).tag(item) }
+                    ForEach(Section.allCases.filter { $0 != .branches || branches != nil }) { item in Text(item.rawValue).tag(item) }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)

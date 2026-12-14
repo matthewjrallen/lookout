@@ -206,7 +206,7 @@ struct InspectorCommitsView: View {
     }
 }
 
-private struct InspectorCommitView: View {
+struct InspectorCommitView: View {
     let repository: String
     let commit: InspectedCommit
     let inspector: RepositoryInspector

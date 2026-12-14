@@ -46,7 +46,8 @@ extension GitAction {
         switch self {
         case .fetch: .secondary
         case .pull: .blue
-        case .push: .purple
+        case .push, .publish: .purple
+        default: .accentColor
         }
     }
 }
@@ -58,7 +59,7 @@ struct GitRepositoryActions: View {
     let run: (GitAction, Repository) -> Void
 
     var body: some View {
-        ForEach(GitAction.allCases) { action in
+        ForEach(GitAction.quick) { action in
             Button { run(action, repository) } label: {
                 if iconOnly { Image(systemName: action.symbol).foregroundStyle(action.tint) }
                 else { Label(action.rawValue, systemImage: action.symbol) }
@@ -278,7 +279,7 @@ private struct GitBatchView: View {
                     }
                 }
                 if batch.isBulk { Text("\(batch.selectedCount) selected") }
-                Text("\(batch.count(.succeeded)) succeeded · \(batch.count(.failed)) failed · \(batch.count(.skipped)) skipped · \(batch.count(.cancelled)) cancelled · \(batch.count(.uncertain)) uncertain")
+                Text("\(batch.count(.succeeded)) succeeded · \(batch.count(.partial)) partial · \(batch.count(.failed)) failed · \(batch.count(.skipped)) skipped · \(batch.count(.cancelled)) cancelled · \(batch.count(.uncertain)) uncertain")
                     .font(.callout).foregroundStyle(.secondary)
                 if batch.cancellationRequested, batch.isRunning {
                     Text("Cancellation requested. Active operations will finish and refresh their status.")
@@ -350,6 +351,9 @@ private struct GitRecordList: View {
                             Text([entry.action.rawValue + (entry.isBulk ? " All" : ""), entry.branch,
                                   entry.destinationBranch, entry.destination].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            if let hash = entry.objectID {
+                                Text(hash).font(.caption.monospaced()).textSelection(.enabled)
+                            }
                             Text(entry.message).font(.callout)
                             if let after = entry.after {
                                 Text("Updated status · \(after.behind) incoming · \(after.ahead) outgoing")
@@ -387,7 +391,7 @@ private struct GitRecordList: View {
     private func symbol(for state: GitOperationState) -> String {
         switch state {
         case .succeeded: "checkmark.circle"
-        case .skipped, .uncertain: "exclamationmark.circle"
+        case .skipped, .partial, .uncertain: "exclamationmark.circle"
         case .failed: "xmark.circle"
         case .cancelled: "stop.circle"
         case .queued, .running: "clock"
@@ -398,7 +402,7 @@ private struct GitRecordList: View {
         switch state {
         case .succeeded: .green
         case .failed: .red
-        case .skipped, .uncertain: .orange
+        case .skipped, .partial, .uncertain: .orange
         default: .secondary
         }
     }

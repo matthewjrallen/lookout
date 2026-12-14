@@ -352,6 +352,8 @@ struct OperationRemote {
     init() throws {
         fixture = try Fixture()
         work = try fixture.repository("working tree")
+        try fixture.run(work, "config", "user.name", "Lookout Test")
+        try fixture.run(work, "config", "user.email", "test@example.invalid")
         peer = fixture.root.appendingPathComponent("peer")
         bare = fixture.root.appendingPathComponent("server.git")
         try fixture.run(fixture.root, "init", "--bare", "--initial-branch=trunk", bare.path)

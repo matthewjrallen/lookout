@@ -25,6 +25,7 @@ struct PopoverView: View {
     var notifications: NotificationService? = nil
     var showNotificationHistory: () -> Void = {}
     var showSummary: () -> Void = {}
+    var branches: BranchWindows? = nil
 
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,7 +140,7 @@ struct PopoverView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Lookout").font(.headline).foregroundStyle(palette.primaryText)
-                Text("\(monitor.repositories.count) repositories · \(monitor.summary.attention) need attention")
+                Text("\(monitor.repositories.count) \(monitor.repositories.count == 1 ? "repository" : "repositories") · \(monitor.summary.attention) need attention")
                     .font(.caption).foregroundStyle(palette.secondaryText)
             }
             Spacer()
@@ -168,7 +169,7 @@ struct PopoverView: View {
     @ViewBuilder private func gitToolbar(_ operations: GitOperationQueue) -> some View {
         HStack(spacing: 12) {
             if preferences.gitOperations.showsBulkActions && !monitor.repositories.isEmpty {
-                ForEach(GitAction.allCases) { action in
+                ForEach(GitAction.quick) { action in
                     Button { performGitAction(action, nil) } label: {
                         Label(action.rawValue + " All", systemImage: action.symbol)
                             .foregroundStyle(action == .fetch ? palette.primaryText : action.tint)
@@ -349,19 +350,14 @@ struct PopoverView: View {
         let expanded = interaction.expandedRepository == repository.id
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Button {
+                RepositoryRow(repository: repository, favourite: favourite, expanded: expanded,
+                              branches: preferences.branches.selectors ? branches : nil,
+                              counts: preferences.branches.showCounts) {
                     interaction.focusedRepository = repository.id
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                         interaction.expandedRepository = expanded ? nil : repository.id
                     }
-                } label: {
-                    RepositoryRow(repository: repository, favourite: favourite)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .accessibilityHint(expanded ? "Hides repository actions" : "Shows repository actions")
-
                 if notifications != nil {
                     RepositorySilenceIndicator(repository: repository, preferences: preferences)
                 }
@@ -372,7 +368,12 @@ struct PopoverView: View {
                 .fixedSize()
                 .help("Inspect Repository (⌘I)")
                 .accessibilityLabel("Inspect \(repository.name)")
-                if let gitOperations, preferences.gitOperations.showsContextualActions,
+                if let branches, repository.offersPublish, preferences.gitOperations.showsContextualActions {
+                    Button { branches.show(.review(.init(.publish)), repository) } label: {
+                        Image(systemName: "arrow.up.circle").foregroundStyle(.purple)
+                    }.buttonStyle(.borderless).disabled(branches.queue.isBusy)
+                    .help("Publish Branch…").accessibilityLabel("Publish Branch")
+                } else if let gitOperations, preferences.gitOperations.showsContextualActions,
                    let counts = repository.remote.divergence, !counts.isDiverged, !repository.isPaused, !repository.isUnavailable {
                     if counts.behind > 0, repository.tree?.isClean == true {
                         contextualAction(.pull, repository: repository, busy: gitOperations.isBusy)
@@ -489,6 +490,10 @@ struct PopoverView: View {
         Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
         if let gitOperations {
             Divider()
+            if let branches {
+                BranchCommands(windows: branches, repository: repository)
+                Divider()
+            }
             GitRepositoryActions(repository: repository, isBusy: gitOperations.isBusy) { performGitAction($0, $1) }
         }
         Divider()
@@ -695,14 +700,28 @@ struct PopoverView: View {
 private struct RepositoryRow: View {
     let repository: Repository
     let favourite: Bool
+    let expanded: Bool
+    let branches: BranchWindows?
+    let counts: Bool
+    let toggle: () -> Void
+    @ViewState<Bool> private var selecting = false
     @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                titleLine.fixedSize(horizontal: true, vertical: false)
-                titleLine
-            }
+            titleLine
+            Button(action: toggle) { status.contentShape(Rectangle()) }
+                .buttonStyle(.borderless)
+                .accessibilityHint("Toggle repository actions")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: toggle) }
+        .help(tooltip)
+    }
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 9) {
                 if let tree = repository.tree, !tree.isClean {
                     mark("\(tree.changed) \(tree.changed == 1 ? "file" : "files") changed",
@@ -723,6 +742,9 @@ private struct RepositoryRow: View {
             if let conflicts = repository.tree?.conflicts, conflicts > 0 {
                 mark("\(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")", "exclamationmark.circle.fill", .red)
             }
+            if let warning = repository.tree?.operationWarning {
+                mark(warning, "exclamationmark.triangle", .orange)
+            }
             if repository.isPaused {
                 mark(repository.localCheckedAt == nil ? "Paused" : "Paused · cached status", "pause.circle", .secondary)
             }
@@ -740,8 +762,6 @@ private struct RepositoryRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .help(tooltip)
         .accessibilityElement(children: .combine)
     }
 
@@ -755,22 +775,39 @@ private struct RepositoryRow: View {
             } else if repository.layout?.kind == .submodule {
                 typeIndicator("Git submodule", icon: "square.stack")
             }
-            Text(repository.name)
+            Button(action: toggle) {
+                Text(repository.name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(palette.primaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            if let branch = repository.tree?.branchLabel {
-                HStack(spacing: 4) {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                    Text(branch).lineLimit(1).truncationMode(.tail)
-                }
-                .font(.caption)
-                .foregroundStyle(palette.secondaryText)
-                .help(branch)
             }
+            .buttonStyle(.borderless)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Toggle repository actions")
+            if repository.tree != nil {
+                Button {
+                    if branches != nil { selecting.toggle() } else { toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                        Text(repository.branchTitle).lineLimit(1).truncationMode(.middle)
+                        if branches != nil { Image(systemName: "chevron.down").imageScale(.small) }
+                    }.font(.caption).foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.borderless).help(repository.branchTitle)
+                .accessibilityLabel("Branch " + repository.branchTitle)
+                .popover(isPresented: $selecting, arrowEdge: .bottom) {
+                    if let branches {
+                        BranchSelector(windows: branches, repository: repository, dismiss: { selecting = false })
+                    }
+                }
+            }
+            if counts, let count = repository.tree?.stashCount, count > 0 {
+                Label(String(count), systemImage: "archivebox").font(.caption).fixedSize()
+                    .accessibilityLabel("\(count) stashes").help("\(count) stashes")
+            }
+            Spacer(minLength: 0)
         }
     }
 

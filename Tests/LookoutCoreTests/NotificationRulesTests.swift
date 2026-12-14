@@ -170,6 +170,24 @@ struct NotificationRulesTests {
         #expect(evaluate(&rules, [repository], settings, minutes: 44).alerts.isEmpty)
     }
 
+    @Test func returningToBranchKeepsOutgoingAgeAndSeenIncomingCommits() throws {
+        var rules = NotificationRules()
+        var prefs = enabled()
+        prefs.unpushedMinutes = 15
+        let first = sample(ahead: 1, behind: ["old"])
+        _ = evaluate(&rules, [first], prefs)
+        var other = sample()
+        other.tree?.branch = "feature"
+        other.remote.upstream = upstream(branch: "feature")
+        _ = evaluate(&rules, [other], prefs, minutes: 7)
+        var restarted = try roundTrip(rules)
+        let alerts = evaluate(&restarted, [first], prefs, minutes: 16).alerts
+        #expect(alerts.map(\.kind) == [.unpushed])
+        restarted.submitted(alerts, at: monday.addingTimeInterval(960))
+        _ = evaluate(&restarted, [other], prefs, minutes: 17)
+        #expect(evaluate(&restarted, [first], prefs, minutes: 33).alerts.isEmpty)
+    }
+
     @Test func workingHoursQuietPeriodWeekendAndOvernight() {
         var hours = NotificationHours()
         #expect(hours.allows(monday, calendar: calendar))

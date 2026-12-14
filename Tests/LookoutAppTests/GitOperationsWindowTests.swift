@@ -194,6 +194,8 @@ struct GitOperationsWindowTests {
                                            preferences: preferences, defaults: defaults)
         let keyboard = PopoverKeyboard()
         let applications = DeveloperApplications()
+        let branchWindows = BranchWindows(monitor: monitor, preferences: preferences, queue: operations,
+                                          applications: applications, handoff: {}, inspect: { _ in }, activity: {})
         var inspected: [String] = []
         var requested: [GitAction] = []
         monitor.start()
@@ -210,7 +212,7 @@ struct GitOperationsWindowTests {
             PopoverView(monitor: monitor, updates: Updates(preferences: preferences), preferences: preferences,
                         applications: applications, keyboard: keyboard, dismiss: {}, addFolder: {}, settings: {},
                         about: {}, editWebsites: { _ in }, inspect: { inspected.append($0.id) }, gitOperations: operations,
-                        performGitAction: { action, _ in requested.append(action) })
+                        performGitAction: { action, _ in requested.append(action) }, branches: branchWindows)
         })
         window.makeKeyAndOrderFront(nil)
         defer {
@@ -251,7 +253,9 @@ struct GitOperationsWindowTests {
         let branch = try #require(LookoutNativeCapture.point(of: "main", in: window))
         #expect(branch.x > title.x)
         #expect(abs(branch.y - title.y) < 4)
-        try button(at: branch).performClick(nil)
+        // The selector and summary must have distinct hit targets even when collapsed.
+        #expect(try button(at: branch) !== button(at: title))
+        try click("Field Notes")
         try await waitFor { toolbarBelow("Field Notes") }
         try LookoutNativeCapture.write(window, named: "expanded-light", version: "0.3.5")
         preferences.appearance.mode = .dark
