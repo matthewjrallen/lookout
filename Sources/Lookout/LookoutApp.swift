@@ -319,14 +319,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         login.refresh()
         if settingsWindow == nil {
-            settingsWindow = makeWindow("Lookout Settings", view: SettingsView(
+            let view = SettingsView(
                 preferences: preferences, monitor: monitor, updates: updates, login: login, applications: applications,
                 addFolder: { [weak self] in self?.selectFolders() },
                 gitOperations: gitOperations, showGitHistory: { [weak self] in self?.showGitOperations(.history) },
                 navigation: settingsNavigation, notifications: notificationService,
                 showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
                 previewSummary: { [weak self] in self?.showSummary() }
-            ))
+            )
+            settingsWindow = SettingsWindow.make(ThemedScene(preferences: preferences) { view })
         }
         Task { await notificationService.refreshPermission() }
         present(settingsWindow)
@@ -370,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .history: showNotificationHistory()
             case .summary: showSummary(submitted: true)
             case .settings:
-                settingsNavigation.page = .notifications
+                settingsNavigation.select(.notifications)
                 openSettings()
             case .inspect(let id), .editor(let id), .snooze(let id):
                 if let repository = monitor.repositories.first(where: { $0.notificationID == id && !$0.isPaused && !$0.isUnavailable }) {
