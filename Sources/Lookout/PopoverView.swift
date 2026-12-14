@@ -90,7 +90,7 @@ struct PopoverView: View {
             if let feedback {
                 Text(feedback.message)
                     .font(.caption)
-                    .foregroundStyle(feedback.failure ? Color.red : palette.secondaryText)
+                    .foregroundStyle(feedback.failure ? palette.git(.conflict) : palette.secondaryText)
                     .accessibilityAddTraits(.updatesFrequently)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 6)
@@ -172,7 +172,7 @@ struct PopoverView: View {
                 ForEach(GitAction.quick) { action in
                     Button { performGitAction(action, nil) } label: {
                         Label(action.rawValue + " All", systemImage: action.symbol)
-                            .foregroundStyle(action == .fetch ? palette.primaryText : action.tint)
+                            .foregroundStyle(action == .fetch ? palette.primaryText : action.tint(in: palette))
                     }.disabled(operations.isBusy || !monitor.gitAvailable)
                 }
             }
@@ -370,7 +370,7 @@ struct PopoverView: View {
                 .accessibilityLabel("Inspect \(repository.name)")
                 if let branches, repository.offersPublish, preferences.gitOperations.showsContextualActions {
                     Button { branches.show(.review(.init(.publish)), repository) } label: {
-                        Image(systemName: "arrow.up.circle").foregroundStyle(.purple)
+                        Image(systemName: "arrow.up.circle").foregroundStyle(palette.git(.outgoing))
                     }.buttonStyle(.borderless).disabled(branches.queue.isBusy)
                     .help("Publish Branch…").accessibilityLabel("Publish Branch")
                 } else if let gitOperations, preferences.gitOperations.showsContextualActions,
@@ -396,7 +396,7 @@ struct PopoverView: View {
 
     private func contextualAction(_ action: GitAction, repository: Repository, busy: Bool) -> some View {
         Button { performGitAction(action, repository) } label: {
-            Image(systemName: action.symbol).foregroundStyle(action.tint)
+            Image(systemName: action.symbol).foregroundStyle(action.tint(in: palette))
         }
         .buttonStyle(.borderless).fixedSize().disabled(busy)
         .help(action.rawValue + " commits")
@@ -632,7 +632,7 @@ struct PopoverView: View {
                     Label(unavailable && !fresh ? "Monitored Folders" : "Add Folder…",
                           systemImage: unavailable && !fresh ? "gearshape" : "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .themedProminentButton()
                 .controlSize(.regular)
                 .padding(.top, 3)
             }
@@ -725,25 +725,25 @@ private struct RepositoryRow: View {
             HStack(spacing: 9) {
                 if let tree = repository.tree, !tree.isClean {
                     mark("\(tree.changed) \(tree.changed == 1 ? "file" : "files") changed",
-                         "pencil.line", .orange,
+                         "pencil.line", palette.git(.modified),
                          detail: "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked")
                 }
                 if let counts = repository.remote.divergence {
-                    if counts.ahead > 0 { mark("\(counts.ahead) to push", "arrow.up", .purple) }
-                    if counts.behind > 0 { mark("\(counts.behind) to pull", "arrow.down", .blue) }
+                    if counts.ahead > 0 { mark("\(counts.ahead) to push", "arrow.up", palette.git(.outgoing)) }
+                    if counts.behind > 0 { mark("\(counts.behind) to pull", "arrow.down", palette.git(.incoming)) }
                     if counts.isDiverged { mark("Diverged", "arrow.triangle.branch", .secondary) }
                 }
-                if repository.isSynchronized { mark("Clean and synchronised", "checkmark.circle.fill", .green) }
+                if repository.isSynchronized { mark("Clean and synchronised", "checkmark.circle.fill", palette.git(.clean)) }
             }
             if let tree = repository.tree, !tree.isClean {
                 Text("\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let conflicts = repository.tree?.conflicts, conflicts > 0 {
-                mark("\(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")", "exclamationmark.circle.fill", .red)
+                mark("\(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")", "exclamationmark.circle.fill", palette.git(.conflict))
             }
             if let warning = repository.tree?.operationWarning {
-                mark(warning, "exclamationmark.triangle", .orange)
+                mark(warning, "exclamationmark.triangle", palette.git(.modified))
             }
             if repository.isPaused {
                 mark(repository.localCheckedAt == nil ? "Paused" : "Paused · cached status", "pause.circle", .secondary)
@@ -751,7 +751,7 @@ private struct RepositoryRow: View {
             if repository.isUnavailable {
                 mark("Repository unavailable", "folder.badge.questionmark", .secondary)
             } else if let issue = repository.localIssue {
-                mark(issue.label, "exclamationmark.circle", issue == .folderUnavailable ? .secondary : .red)
+                mark(issue.label, "exclamationmark.circle", issue == .folderUnavailable ? palette.git(.unknown) : palette.git(.conflict))
             }
             if let issue = repository.remote.issue {
                 let detail = repository.remote.isStale ? "\(issue.label) · stale" : issue.label

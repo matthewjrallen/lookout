@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.3
+
+- Added ten original, built-in theme families with matching Light and Dark palettes. Ember Coast appears first after Native.
+- Replaced theme import with a searchable gallery of paired previews and optional separate Light and Dark choices.
+- Migrated previous selections to built-in families. Refined contrast for text, focus, selections and Git status indicators.
+
 ## 0.5.2
 
 - Pick separate Light and Dark themes that follow the System, Light or Dark appearance setting.

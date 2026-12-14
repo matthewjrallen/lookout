@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.5.2 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.5.3 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -152,9 +152,7 @@ Choose **Preferred Browser** in Developer Tools. It applies to project websites 
 
 ## Appearance
 
-**Settings → Appearance** lets you select System, Light or Dark and choose a theme for each mode independently. Native is available in both modes. Existing colour theme selections carry forward as legacy choices.
-
-Use **Choose Theme File…** to read a local `themes.json` catalogue from [Rex by Superlogical](https://www.superlogical.com/rex). Lookout saves the adapted palettes locally so you can use them after Rex is removed. The Appearance picker searches by theme name and applies a selection live when its mode is active. Increase Contrast and Reduce Transparency suppress gradients. [Theme source and migration](docs/THEMES.md)
+Open **Settings → Appearance** to preview ten original Lookout families in Light and Dark alongside Native macOS appearance. One family supplies both palettes by default. Use **Use different themes for Light and Dark appearance** to choose them separately, and select System to follow macOS. Themes are installed with Lookout and work offline. Increase Contrast uses native surfaces and Reduce Transparency suppresses gradients. [Theme catalogue, gallery and migration](docs/THEMES.md)
 
 
 ## Notifications and reminders in 0.4.0

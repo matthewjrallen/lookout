@@ -12,6 +12,8 @@ struct BranchConfirmation: View {
     @ViewState<String?> private var problem = nil
     @ViewState<Bool> private var preparing = false
 
+    @Environment(\.themePalette) private var palette
+
     private var destructive: Bool { [.deleteBranch, .drop].contains(request.action) }
     private var creates: Bool { [.createSwitch, .create].contains(request.action) }
     private var saves: Bool { request.saveFirst || request.action == .stash }
@@ -28,7 +30,7 @@ struct BranchConfirmation: View {
             Spacer(minLength: 0)
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange).textSelection(.enabled)
+                    .foregroundStyle(palette.git(.modified)).textSelection(.enabled)
             }
             Divider()
             controls
@@ -82,7 +84,7 @@ struct BranchConfirmation: View {
                         problem = "The queue or preferences changed. Review again."
                     }
                 }
-                .buttonStyle(.borderedProminent).disabled(windows.queue.isBusy)
+                .themedProminentButton(destructive: destructive).disabled(windows.queue.isBusy)
             } else {
                 Button("Review…") { preparing = true }
                     .keyboardShortcut(.defaultAction)

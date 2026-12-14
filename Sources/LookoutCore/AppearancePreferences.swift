@@ -1,48 +1,19 @@
 import Foundation
 
-public enum ColourTheme: String, CaseIterable, Identifiable, Sendable {
-    case native, cinder, fern, tidal, amethyst, carbon
-    case graphite, ember, phosphor, glacier, ultraviolet
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .native: "Native"
-        case .cinder: "Cinder"
-        case .fern: "Fern"
-        case .tidal: "Tidal"
-        case .amethyst: "Amethyst"
-        case .carbon: "Carbon"
-        case .graphite: "Graphite"
-        case .ember: "Ember"
-        case .phosphor: "Phosphor"
-        case .glacier: "Glacier"
-        case .ultraviolet: "Ultraviolet"
-        }
-    }
-}
-
 public enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
     case system, light, dark
 
     public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .dark: "Dark"
-        }
-    }
+    public var title: String { rawValue.capitalized }
 }
 
 public struct AppearancePreferences: Equatable, Sendable {
-    public var lightTheme = ColourTheme.native.id
-    public var darkTheme = ColourTheme.native.id
+    public var family: ColourTheme = .native
+    public var lightTheme: ColourTheme = .native
+    public var darkTheme: ColourTheme = .native
+    public var usesSeparateThemes = false
     public var mode: AppearanceMode = .system
     public var gradientBackgrounds = true
-    public private(set) var importedThemes: [ImportedTheme] = []
 
     public init() {}
 
@@ -50,54 +21,68 @@ public struct AppearancePreferences: Equatable, Sendable {
         mode == .system ? systemIsDark : mode == .dark
     }
 
-    public func selection(dark: Bool) -> String { dark ? darkTheme : lightTheme }
-
-    public func importedTheme(dark: Bool) -> ImportedTheme? {
-        let id = selection(dark: dark)
-        return importedThemes.first { $0.id == id && $0.scheme == (dark ? .dark : .light) }
+    public func selection(dark: Bool) -> ColourTheme {
+        usesSeparateThemes ? (dark ? darkTheme : lightTheme) : family
     }
 
-    public mutating func importThemes(_ data: Data) throws {
-        importedThemes = try ImportedTheme.loadRexCatalogue(data)
-        validateSelections()
-    }
-
-    public mutating func removeImportedThemes() {
-        importedThemes = []
-        validateSelections()
-    }
-
-    public mutating func restoreDefaults() {
-        lightTheme = ColourTheme.native.id
-        darkTheme = ColourTheme.native.id
-        mode = .system
-        gradientBackgrounds = true
+    public mutating func setSeparateThemes(_ separate: Bool, activeDark: Bool) {
+        guard usesSeparateThemes != separate else { return }
+        if separate {
+            lightTheme = family
+            darkTheme = family
+        } else {
+            family = selection(dark: activeDark)
+        }
+        usesSeparateThemes = separate
     }
 
     init(defaults: UserDefaults) {
-        let legacy = defaults.string(forKey: "appearance.theme").flatMap(ColourTheme.init(rawValue:)) ?? .native
-        lightTheme = defaults.string(forKey: "appearance.lightTheme") ?? legacy.id
-        darkTheme = defaults.string(forKey: "appearance.darkTheme") ?? legacy.id
+        let oldSingle = defaults.string(forKey: "appearance.theme")
+        let savedLight = defaults.string(forKey: "appearance.lightTheme")
+        let savedDark = defaults.string(forKey: "appearance.darkTheme")
+        let savedFamily = defaults.string(forKey: "appearance.family")
         mode = defaults.string(forKey: "appearance.mode").flatMap(AppearanceMode.init(rawValue:)) ?? .system
         gradientBackgrounds = defaults.object(forKey: "appearance.gradients") as? Bool ?? true
-        if let data = defaults.data(forKey: "appearance.importedThemes"),
-           let decoded = try? JSONDecoder().decode([ImportedTheme].self, from: data),
-           ImportedTheme.validCatalogue(decoded) {
-            importedThemes = decoded
-        }
-        validateSelections()
-    }
+        lightTheme = Self.migrate(savedLight ?? savedFamily ?? oldSingle)
+        darkTheme = Self.migrate(savedDark ?? savedFamily ?? oldSingle)
+        let oldSplit = lightTheme != darkTheme
+        usesSeparateThemes = defaults.object(forKey: "appearance.usesSeparateThemes") as? Bool ?? oldSplit
+        family = savedFamily.map { Self.migrate($0) } ?? (mode == .dark ? darkTheme : lightTheme)
 
-    private mutating func validateSelections() {
-        if ColourTheme(rawValue: lightTheme) == nil && importedTheme(dark: false) == nil { lightTheme = ColourTheme.native.id }
-        if ColourTheme(rawValue: darkTheme) == nil && importedTheme(dark: true) == nil { darkTheme = ColourTheme.native.id }
+        let hasOldCatalogue = defaults.object(forKey: "appearance.importedThemes") != nil
+        if hasOldCatalogue || (savedFamily == nil && (savedLight != nil || savedDark != nil || oldSingle != nil)) {
+            save(to: defaults)
+            if hasOldCatalogue { defaults.removeObject(forKey: "appearance.importedThemes") }
+        }
     }
 
     func save(to defaults: UserDefaults) {
-        defaults.set(lightTheme, forKey: "appearance.lightTheme")
-        defaults.set(darkTheme, forKey: "appearance.darkTheme")
+        defaults.set(family.id, forKey: "appearance.family")
+        defaults.set(lightTheme.id, forKey: "appearance.lightTheme")
+        defaults.set(darkTheme.id, forKey: "appearance.darkTheme")
+        defaults.set(usesSeparateThemes, forKey: "appearance.usesSeparateThemes")
         defaults.set(mode.rawValue, forKey: "appearance.mode")
         defaults.set(gradientBackgrounds, forKey: "appearance.gradients")
-        defaults.set(importedThemes.isEmpty ? nil : try? JSONEncoder().encode(importedThemes), forKey: "appearance.importedThemes")
+    }
+
+    static func migrate(_ id: String?) -> ColourTheme {
+        guard let id else { return .native }
+        if let theme = ColourTheme(rawValue: id) { return theme }
+        return switch id {
+        case "cinder", "ember", "rex/cinder-peak", "rex/coastal-linen", "rex/charcoal-atelier": .emberCoast
+        case "glacier", "rex/alpine-milk", "rex/cobalt-foundry", "rex/ink-meridian", "rex/ivory-gallery",
+             "rex/merino-dark", "rex/merino-light", "rex/midnight-tundra", "rex/porcelain-morning": .cobaltCurrent
+        case "rex/newsprint-fog", "rex/oxblood-library", "rex/static-noir": .crimsonSignal
+        case "fern", "phosphor", "rex/glacier-mint", "rex/juniper-smoke", "rex/misty-forest", "rex/moss-cathedral",
+             "rex/orchard-breeze", "rex/phosphor-archive", "rex/polar-aurora": .verdantCircuit
+        case "amethyst", "ultraviolet", "rex/lavender-postcard", "rex/velvet-dusk", "rex/whitby-bay": .violetFrequency
+        case "rex/buttercream-diner", "rex/cathode-amber", "rex/saffron-nightfall", "rex/sunlit-parchment": .solarFlare
+        case "rex/ember-hollow", "rex/peach-veranda", "rex/roasted-umber",
+             "rex/sonoran-dusk", "rex/terracotta-noon": .amberRelay
+        case "tidal", "rex/abyssal-trench", "rex/basalt-shore", "rex/petrol-lagoon": .tidalDrift
+        case "rex/heliotrope-haze", "rex/neon-arcade", "rex/nocturne-rose": .roseVoltage
+        case "carbon", "graphite", "rex/silver-point-dark", "rex/silver-point-light": .graphiteZero
+        default: .native
+        }
     }
 }

@@ -116,7 +116,7 @@ struct SettingsView: View {
         }
         .foregroundStyle(palette.primaryText)
         .padding(7)
-        .background(palette.card, in: .rect(cornerRadius: 7))
+        .background(palette.input, in: .rect(cornerRadius: 7))
         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(searchFocused ? palette.focus : palette.border) }
         .background {
             Button("Search Settings") { searchFocused = true }
@@ -410,8 +410,6 @@ struct AboutView: View {
             Divider()
             Text("Updates powered by Sparkle. Repository status provided by Git.")
                 .font(.caption).foregroundStyle(.secondary)
-            Link("Optional palettes from Rex by Superlogical", destination: URL(string: "https://www.superlogical.com/rex")!)
-                .font(.caption)
             Text("Global shortcuts use KeyboardShortcuts by Sindre Sorhus (MIT).")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
