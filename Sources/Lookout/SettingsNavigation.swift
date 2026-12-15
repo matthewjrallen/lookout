@@ -49,7 +49,7 @@ final class SettingsNavigation {
             case .exclusions: "ignore paths directory names rules excluded repositories"
             case .tools: "preferred applications editor terminal browser"
             case .github: "issues milestones pull requests actions workflows releases token CLI Codex"
-            case .git: "quick actions bulk pull push publish default branch concurrent fetch operation history"
+            case .git: "quick actions bulk pull push publish default branch concurrent fetch operation history commits staging index draft templates signing diff"
             case .branches: "branch selector suggestions stale tip stash untracked staged index"
             case .repositories: "repository list sort group synchronised visibility favourites"
             case .shortcuts: "global shortcut hotkey hyperkey recorder popover toggle lookout"

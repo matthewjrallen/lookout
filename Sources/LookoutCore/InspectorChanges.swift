@@ -42,6 +42,7 @@ public struct InspectedFile: Identifiable, Equatable, Sendable {
     public let section: Section
     public let code: String
     public let submodule: Bool
+    public var symbolicLink = false
 
     public var id: ID { ID(section: section, path: path) }
 
@@ -60,6 +61,7 @@ public struct InspectedFile: Identifiable, Equatable, Sendable {
 
     public var symbol: String {
         if submodule { return "shippingbox" }
+        if symbolicLink { return "link" }
         let ext = (path.name as NSString).pathExtension
         guard let type = UTType(filenameExtension: ext) else { return "doc" }
         if type.conforms(to: .sourceCode) { return "doc.text" }
@@ -101,8 +103,11 @@ enum InspectorStatus {
             } else {
                 for (flag, section) in zip(flags, [InspectedFile.Section.staged, .unstaged]) where flag != 46 {
                     let source = [82, 67].contains(flag) ? original : nil
+                    let modes = section == .staged ? parts[3...4] : parts[4...5]
+                    let symlink = modes.contains { $0.elementsEqual("120000".utf8) }
                     files.append(InspectedFile(path: path, original: source, section: section,
-                                               code: String(decoding: [flag], as: UTF8.self), submodule: submodule))
+                                               code: String(decoding: [flag], as: UTF8.self), submodule: submodule,
+                                               symbolicLink: symlink))
                 }
             }
         }

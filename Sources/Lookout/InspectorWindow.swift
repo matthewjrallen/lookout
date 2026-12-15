@@ -181,7 +181,16 @@ struct InspectorView: View {
                 } else if let kind = section.range {
                     InspectorCommitsView(repository: repository, kind: kind, inspector: inspector,
                                          options: preferences.diffOptions, reload: reload, copy: copy,
-                                         confirmedRange: confirmedRange(kind),
+                                         confirmedRange: confirmedRange(kind), reuse: { commit in
+                                             guard let branch = repository.tree?.branch else { return }
+                                             let draft = preferences.commitDraft(for: repository, branch: branch)
+                                             if draft == CommitDraft() {
+                                                 preferences.saveCommitDraft(CommitDraft(message: commit), for: repository, branch: branch)
+                                                 section = .changes
+                                             } else {
+                                                 feedback = "A draft is already open. Copy the message or select it from Templates."
+                                             }
+                                         },
                                          action: gitOperations == nil || kind == .history ? nil : {
                                             performGitAction(kind == .incoming ? .pull : .push, repository)
                                          }, actionDisabled: gitOperations?.isBusy == true || repository.isPaused ||
@@ -189,10 +198,15 @@ struct InspectorView: View {
                         .id(kind)
                 } else {
                     InspectorChangesView(repository: repository, inspector: inspector, options: preferences.diffOptions,
-                                         reload: reload, copy: copy, open: openChangedFile)
+                                         reload: reload, copy: copy, open: openChangedFile, preferences: preferences,
+                                         operations: gitOperations, showOperations: branches?.activity ?? {},
+                                         openTerminal: {
+                                             perform { try await applications.open(.terminal, repositoryPath: repository.path) }
+                                         }, publish: branches.map { windows in
+                                             { windows.show(.review(.init(.publish)), repository) }
+                                         }, push: { performGitAction(.push, repository) })
                 }
             }
-            .id([repository.tree?.branch, repository.tree?.head])
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let feedback {
                 ThemeDivider()

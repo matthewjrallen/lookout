@@ -7,11 +7,18 @@ public enum GitAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case track = "Track Remote Branch", publish = "Publish Branch", deleteBranch = "Delete Merged Branch"
     case stash = "Create Stash", apply = "Apply Stash", drop = "Delete Stash", stashSwitch = "Stash and Switch"
 
+    case stageFile = "Stage File", stageSelected = "Stage Selected", stageAll = "Stage All"
+    case unstageFile = "Unstage File", unstageSelected = "Unstage Selected", unstageAll = "Unstage All"
+    case commit = "Create Commit", commitPush = "Commit & Push"
+
     public static let quick: [Self] = [.fetch, .pull, .push]
 
     public var id: Self { self }
     public var symbol: String {
         switch self {
+        case .stageFile, .stageSelected, .stageAll: "plus.circle"
+        case .unstageFile, .unstageSelected, .unstageAll: "minus.circle"
+        case .commit, .commitPush: "checkmark.circle"
         case .fetch: "arrow.clockwise"
         case .pull: "arrow.down.circle"
         case .push, .publish: "arrow.up.circle"
@@ -116,6 +123,8 @@ struct GitOperationResult: Sendable {
     var objectID: String?
     var observation: ExplicitRemoteObservation?
     var needsRemoteRefresh = false
+    var terminalOutput: String?
+    var reviewedCommitVerified = false
 }
 
 struct ExplicitRemoteObservation: Sendable {
@@ -133,7 +142,7 @@ public struct GitOperationService: Sendable {
     public init(git: GitClient) { self.git = git }
 
     public func preflight(_ repository: Repository, action: GitAction, bulk: Bool = false,
-                          remote selectedRemote: String? = nil) async -> GitEligibility {
+                          remote selectedRemote: String? = nil, includesProposedCommit: Bool = false) async -> GitEligibility {
         guard GitAction.quick.contains(action) else { return .skipped("Review this action in the branch or stash window.") }
         guard !repository.isPaused else { return .skipped("Monitoring is paused.") }
         guard !repository.isUnavailable, let executable = git.executable else {
@@ -252,7 +261,7 @@ public struct GitOperationService: Sendable {
             if counts.isDiverged { return .skipped("The local and upstream branches have diverged.") }
             if action == .pull, counts.behind == 0 { return .skipped("There are no incoming commits.") }
             if action == .push, counts.behind > 0 { return .skipped("The destination has commits missing locally.") }
-            if action == .push, counts.ahead == 0 { return .skipped("There are no outgoing commits.") }
+            if action == .push, counts.ahead == 0, !includesProposedCommit { return .skipped("There are no outgoing commits.") }
         }
         let freshness: String
         if action == .push {
@@ -433,7 +442,7 @@ public struct GitOperationService: Sendable {
         return tracking
     }
 
-    func conflictingState(_ layout: GitLayout) -> String? {
+    func conflictingState(_ layout: GitLayout, ownsIndexLock: Bool = false) -> String? {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: layout.directory) else {
             return "Could not read the Git directory."
         }
@@ -444,7 +453,7 @@ public struct GitOperationService: Sendable {
         for (marker, action) in [("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase or patch application"),
                                  ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"), ("sequencer", "sequenced Git operation"),
                                  ("BISECT_START", "bisect"), ("MERGE_AUTOSTASH", "merge autostash"), ("HEAD.lock", "HEAD update"), ("index.lock", "Git index update")] {
-            if markers.contains(marker) { return "A \(action) is in progress." }
+            if markers.contains(marker), marker != "index.lock" || !ownsIndexLock { return "A \(action) is in progress." }
         }
         return nil
     }

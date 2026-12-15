@@ -126,6 +126,7 @@ private struct GitPreviewView: View {
     @Environment(\.themePalette) private var palette
     @ViewState<Set<String>> private var selected = []
     @ViewState<Bool> private var confirmDefault = false
+    @ViewState<Bool> private var outgoingReady = false
 
     private var eligible: [GitOperationCandidate] { preview.candidates.filter { $0.eligibility.target != nil } }
     private var skipped: [GitOperationCandidate] { preview.candidates.filter { $0.eligibility.target == nil } }
@@ -148,6 +149,8 @@ private struct GitPreviewView: View {
                     .accessibilityAddTraits(.isHeader)
                 if preview.action == .pull {
                     Text("Pull fast-forwards the checked-out branch and updates its files only when the confirmed commits still match.")
+                } else if preview.followsCommit {
+                    Text("The local commit was created. Review all outgoing commits for the confirmed destination before pushing.")
                 } else if preview.action == .push {
                     Text("Push sends existing commits. Staged, unstaged and untracked files stay local.")
                 } else if preview.isBulk {
@@ -203,7 +206,7 @@ private struct GitPreviewView: View {
                 Spacer()
                 if preview.action != .fetch, !preview.isPreparing, !eligible.isEmpty {
                     Button(confirmLabel, action: confirm)
-                        .keyboardShortcut(.defaultAction).disabled(selected.isEmpty)
+                        .keyboardShortcut(.defaultAction).disabled(selected.isEmpty || (preview.followsCommit && !outgoingReady))
                 }
             }
             .padding(12)
@@ -247,6 +250,10 @@ private struct GitPreviewView: View {
                 if target.hasLocalChanges {
                     Label("Uncommitted changes will stay local.", systemImage: "doc.badge.ellipsis")
                         .font(.caption).foregroundStyle(.orange)
+                }
+                if preview.followsCommit {
+                    OutgoingCommitReview(repository: candidate.repository, target: target, inspector: operations.inspector,
+                                         ready: $outgoingReady)
                 }
                 if target.warnsAboutDefaultBranch {
                     Label("Default or commonly used default branch", systemImage: "exclamationmark.triangle")
@@ -356,6 +363,10 @@ private struct GitRecordList: View {
                             Text([entry.action.rawValue + (entry.isBulk ? " All" : ""), entry.branch,
                                   entry.destinationBranch, entry.destination].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            if let count = entry.affectedFileCount {
+                                Text("\(count) affected \(count == 1 ? "file" : "files")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             if let hash = entry.objectID {
                                 Text(hash).font(.caption.monospaced()).textSelection(.enabled)
                             }
@@ -425,5 +436,50 @@ private struct GitRecordList: View {
          entry.before.map { "Before \($0.behind) incoming, \($0.ahead) outgoing" },
          entry.after.map { "After \($0.behind) incoming, \($0.ahead) outgoing" },
          entry.isBulk ? "Bulk operation \(entry.batchID.uuidString)" : nil].compactMap { $0 }.joined(separator: "\n")
+    }
+}
+
+
+private struct OutgoingCommitReview: View {
+    let repository: Repository
+    let target: GitOperationTarget
+    let inspector: RepositoryInspector
+    @Binding var ready: Bool
+
+    @ViewState<[InspectedCommit]> private var commits = []
+    @ViewState<Bool> private var more = false
+    @ViewState<Bool> private var loading = false
+    @ViewState<String?> private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(commits) { commit in
+                Text(commit.shortHash + "  " + commit.subject)
+                    .font(.caption).textSelection(.enabled)
+            }
+            if loading { ProgressView().controlSize(.small) }
+            if more {
+                Button("Load More Commits") { Task { await load() } }.disabled(loading)
+                Text("Show the remaining commits before confirming the push.").font(.caption).foregroundStyle(.secondary)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
+        }
+        .task { if commits.isEmpty { await load() } }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await inspector.commits(in: repository.path, range: InspectionRange(.outgoing, target: target),
+                                                   offset: commits.count)
+            guard !Task.isCancelled else { return }
+            commits += page.commits
+            more = page.hasMore
+            ready = !more && commits.count == target.divergence?.ahead
+            if !more && !ready { error = "The available commits differ from the confirmed outgoing range." }
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }

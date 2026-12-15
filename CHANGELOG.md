@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.6.5
+
+- Stage and unstage selected files from the Repository Inspector, including mixed changes and unborn branches.
+- Review the exact files before Stage All, with explicit inclusion for untracked filenames that may contain secrets.
+- Compose a commit with per-branch drafts, configurable templates and a reviewed staged snapshot.
+- Run native Git hooks and configured signing. Report differences between the reviewed and committed trees.
+- Review and approve the outgoing commit range separately after Commit & Push. Keep the local commit when a push fails.
+- Reuse commit messages, inspect signatures and reference GitHub issues from the commit editor.
+- Keep staging at file level. Amendment remains deferred.
+
 ## 0.6.0
 
 - Added optional github.com integration through GitHub CLI or a Keychain-backed personal access token.

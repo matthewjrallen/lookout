@@ -16,6 +16,7 @@ struct PopoverView: View {
     let about: () -> Void
     let editWebsites: (Repository) -> Void
     let inspect: (Repository) -> Void
+    var commitChanges: ((Repository) -> Void)? = nil
     var gitOperations: GitOperationQueue? = nil
     var performGitAction: (GitAction, Repository?) -> Void = { _, _ in }
     var showGitOperations: (Bool) -> Void = { _ in }
@@ -512,6 +513,12 @@ struct PopoverView: View {
 
     @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool, contextMenu: Bool = false) -> some View {
         Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
+        if let commitChanges, repository.tree?.isClean == false {
+            Button { commitChanges(repository) } label: {
+                Label("Commit Changes…", systemImage: "checkmark.circle")
+            }
+            .help("Review and commit working tree changes")
+        }
         if let gitOperations {
             Divider()
             if let branches {

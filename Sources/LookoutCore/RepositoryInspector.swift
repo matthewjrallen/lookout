@@ -72,6 +72,7 @@ public struct CommitInspection: Sendable {
     public let missingParent: Bool
     public let files: [InspectedFile]
     public let filesOmitted: Bool
+    public let containsSignature: Bool
 }
 
 public struct InspectionRemote: Identifiable, Sendable {
@@ -169,7 +170,8 @@ public struct RepositoryInspector: Sendable {
         }
         return CommitInspection(message: fields[4], author: fields[0], authored: Self.date(fields[1]),
                                 committer: fields[2], committed: Self.date(fields[3]), parents: base.parents,
-                                missingParent: base.missing, files: filenames, filesOmitted: omitted)
+                                missingParent: base.missing, files: filenames, filesOmitted: omitted,
+                                containsSignature: base.containsSignature)
     }
 
     public func diff(forCommit hash: String, firstParent: String?, in path: String,
@@ -223,7 +225,7 @@ public struct RepositoryInspector: Sendable {
         }
     }
 
-    private func status(_ path: String, checkingSubmodule: Bool = false) async throws -> [InspectedFile] {
+    func status(_ path: String, checkingSubmodule: Bool = false) async throws -> [InspectedFile] {
         let filters = try await filterOverrides(path)
         let result = try await command(path, filters + [
             "status", "--porcelain=v2", "-z", checkingSubmodule ? "--untracked-files=normal" : "--untracked-files=all",
@@ -282,18 +284,26 @@ public struct RepositoryInspector: Sendable {
         return InspectionDiff(result.output, truncated: result.truncated)
     }
 
-    private func commitBase(_ hash: String, in path: String) async throws -> (parents: [String], missing: Bool) {
+    private func commitBase(_ hash: String, in path: String) async throws -> (parents: [String], missing: Bool, containsSignature: Bool) {
         // Pretty formats hide parents at a shallow boundary. The commit object retains them.
         let raw = try await command(path, ["cat-file", "commit", hash])
-        let parents = raw.output.split(separator: 10, omittingEmptySubsequences: false)
+        let header = raw.output.split(separator: 10, omittingEmptySubsequences: false)
             .prefix { !$0.isEmpty }
             .map { String(decoding: $0, as: UTF8.self) }
-            .filter { $0.hasPrefix("parent ") }
+        let signature = header.contains { $0.hasPrefix("gpgsig ") || $0.hasPrefix("gpgsig-sha256 ") }
+        let parents = header.filter { $0.hasPrefix("parent ") }
             .map { String($0.dropFirst(7)) }
-        guard let first = parents.first else { return (parents, false) }
+        guard let first = parents.first else { return (parents, false, signature) }
         try requireHash(first)
         let exists = try await command(path, ["cat-file", "-e", first + "^{commit}"], acceptedCodes: [0, 1, 128])
-        return (parents, exists.code != 0)
+        return (parents, exists.code != 0, signature)
+    }
+
+    public func verifyCommitSignature(_ hash: String, in path: String) async throws -> Bool {
+        try requireHash(hash)
+        let result = try await command(path, ["--no-replace-objects", "verify-commit", "--", hash],
+                                       acceptedCodes: [0, 1, 128])
+        return result.code == 0
     }
 
     private func commitDiffArguments(_ hash: String, _ parent: String?) -> [String] {

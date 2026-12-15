@@ -414,7 +414,7 @@ public struct GitClient: IndependentRemoteChecking {
     func run(
         _ executable: String, _ path: String, _ arguments: [String], network: Bool = false, localTransport: Bool = false,
         inspection: Bool = false, literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024,
-        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil
+        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil, input: Data? = nil, reviewedIndex: String? = nil
     ) async -> CommandResult {
         guard !Task.isCancelled else { return CommandResult(code: -1, output: Data(), error: Data(), expired: false) }
         var environment = ProcessInfo.processInfo.environment
@@ -433,6 +433,7 @@ public struct GitClient: IndependentRemoteChecking {
         environment["GIT_NO_LAZY_FETCH"] = "1"
         environment["GIT_PROTOCOL_FROM_USER"] = localTransport ? "1" : "0"
         if inspection { environment["GIT_ALLOW_PROTOCOL"] = "" }
+        if let reviewedIndex { environment["GIT_INDEX_FILE"] = reviewedIndex }
         if network, environment["GIT_SSH_COMMAND"] == nil, environment["GIT_SSH"] == nil {
             let command = await ProcessRunner.run(executable,
                 ["-C", path, "config", "--get", "core.sshCommand"],
@@ -446,7 +447,7 @@ public struct GitClient: IndependentRemoteChecking {
         let result = await ProcessRunner.run(
             executable, ["--no-optional-locks", "--no-pager", "-C", path] + arguments,
             environment: environment, timeout: network ? remoteTimeout : localTimeout,
-            literalPaths: literalPaths, outputLimit: outputLimit, consumeOutput: consumeOutput
+            literalPaths: literalPaths, outputLimit: outputLimit, consumeOutput: consumeOutput, input: input
         )
         if network { await networkSlots.release() }
         return result

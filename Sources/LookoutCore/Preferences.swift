@@ -27,6 +27,52 @@ public enum MainInterfaceStartup: String, CaseIterable, Identifiable, Sendable {
 @MainActor @Observable
 public final class Preferences {
     private let defaults: UserDefaults
+    private var previousSessionDrafts: [String: CommitDraft] = [:]
+    private var sessionDrafts: [String: CommitDraft] = [:]
+    public var commitSettings: CommitSettings {
+        didSet {
+            defaults.set(try? PropertyListEncoder().encode(commitSettings), forKey: "commitSettings")
+            if !commitSettings.remembersDrafts, oldValue.remembersDrafts {
+                for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("commitDraft.") {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+    }
+
+    private func draftKey(_ repository: Repository, branch: String) -> String {
+        "commitDraft." + notificationFingerprint(repository.notificationID + "/" + branch)
+    }
+
+    public func commitDraft(for repository: Repository, branch: String) -> CommitDraft {
+        let key = draftKey(repository, branch: branch)
+        if let draft = sessionDrafts[key] { return draft }
+        guard commitSettings.remembersDrafts, let data = defaults.data(forKey: key) else { return CommitDraft() }
+        return (try? PropertyListDecoder().decode(CommitDraft.self, from: data)) ?? CommitDraft()
+    }
+
+    public func saveCommitDraft(_ draft: CommitDraft, for repository: Repository, branch: String) {
+        let key = draftKey(repository, branch: branch)
+        sessionDrafts[key] = draft
+        let data = draft == CommitDraft() ? nil : try? PropertyListEncoder().encode(draft)
+        defaults.set(commitSettings.remembersDrafts ? data : nil, forKey: key)
+    }
+
+    public func clearCommitDraft(for repository: Repository, branch: String) {
+        let key = draftKey(repository, branch: branch) + ".previous"
+        let draft = commitDraft(for: repository, branch: branch)
+        previousSessionDrafts[key] = draft
+        defaults.set(commitSettings.remembersDrafts ? try? PropertyListEncoder().encode(draft) : nil, forKey: key)
+        saveCommitDraft(CommitDraft(), for: repository, branch: branch)
+    }
+
+    public func previousCommitDraft(for repository: Repository, branch: String) -> CommitDraft? {
+        let key = draftKey(repository, branch: branch) + ".previous"
+        if let draft = previousSessionDrafts[key] { return draft }
+        guard commitSettings.remembersDrafts, let data = defaults.data(forKey: key) else { return nil }
+        return try? PropertyListDecoder().decode(CommitDraft.self, from: data)
+    }
+
     public var branches: BranchPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(branches), forKey: "branches") }
     }
@@ -123,6 +169,8 @@ public final class Preferences {
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
         self.defaults = defaults
+        commitSettings = defaults.data(forKey: "commitSettings")
+            .flatMap { try? PropertyListDecoder().decode(CommitSettings.self, from: $0) } ?? CommitSettings()
         var notificationPreferences = defaults.data(forKey: "notifications").flatMap {
             try? PropertyListDecoder().decode(NotificationPreferences.self, from: $0)
         } ?? NotificationPreferences()

@@ -9,6 +9,7 @@ struct InspectorCommitsView: View {
     let reload: Int
     let copy: (String, String) -> Void
     var confirmedRange: InspectionRange? = nil
+    var reuse: ((String) -> Void)? = nil
     var action: (() -> Void)? = nil
     var actionDisabled = false
 
@@ -194,7 +195,8 @@ struct InspectorCommitsView: View {
                         .font(.caption).padding(8)
                 }
                 InspectorCommitView(repository: repository.path, commit: commit, inspector: inspector,
-                                    options: options, reload: reload, copy: copy)
+                                    options: options, reload: reload, copy: copy, reuse: reuse,
+                                    remote: repository.preferredRemoteLink?.webURL)
                     .id(commit.id)
             }
         } else if selection != nil && loaded == key {
@@ -213,11 +215,14 @@ struct InspectorCommitView: View {
     let options: DiffOptions
     let reload: Int
     let copy: (String, String) -> Void
+    var reuse: ((String) -> Void)? = nil
+    var remote: URL? = nil
 
     @ViewState<CommitInspection?> private var detail: CommitInspection?
     @ViewState<String?> private var error: String?
     @ViewState<Bool> private var showsDiff = false
     @ViewState<Bool> private var showsFiles = false
+    @ViewState<String?> private var signature = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -234,6 +239,10 @@ struct InspectorCommitView: View {
                         Button("Full Commit Hash") { copy(commit.id, "Full commit hash copied") }
                         Button("Abbreviated Hash") { copy(commit.shortHash, "Abbreviated hash copied") }
                         Button("Commit Message") { copy(detail.message, "Commit message copied") }
+                        if let reuse { Button("Reuse Commit Message") { reuse(detail.message) } }
+                        if let remote, remote.host?.lowercased() == "github.com" {
+                            Link("Open Commit on GitHub", destination: remote.appendingPathComponent("commit").appendingPathComponent(commit.id))
+                        }
                     }
                     .fixedSize()
                 }
@@ -286,6 +295,19 @@ struct InspectorCommitView: View {
                     if !commit.decorations.isEmpty {
                         InspectorValue("References", commit.decorations, copy: copy)
                     }
+                }
+                if detail.containsSignature {
+                    HStack {
+                        Text(signature ?? "Signature present · verification available")
+                        Button("Verify Signature") {
+                            Task {
+                                let valid = (try? await inspector.verifyCommitSignature(commit.id, in: repository)) == true
+                                signature = valid ? "Signature verified by Git" : "Git could not verify the signature"
+                            }
+                        }
+                    }.font(.caption)
+                } else {
+                    Text("No signature recorded").font(.caption).foregroundStyle(.secondary)
                 }
                 Divider()
                 Text("Commit Message").font(.headline)

@@ -339,3 +339,18 @@ The Issue layout regression checks that results begin beneath the controls at 92
 The refresh tests advance an injected clock and use two fixture pages. They check that interval and wake refreshes keep the loaded selection, search, filters and unsaved edit text. Closing the dashboard returns to first-page polling, milestone progress refreshes on the regular schedule and releases stay on a slower cadence.
 
 The bulk prompt tests follow all issue pages for two repositories, filter out pull requests, deduplicate issue identities and test assignment, label, milestone, search and explicit selection. They also verify that optional prompt fields can be omitted and that explicitly stated acceptance criteria are kept. The native repository row regression verifies independent branch and repository controls. The [expanded toolbar capture](releases/screenshots/0.6.0-github-toolbar.png) uses the 460-point repository interface.
+
+## Working tree management in 0.6.5
+
+Run `scripts/test.sh --filter WorkingTreeOperationsTests` for the disposable repository tests. Coverage includes literal paths, mixed staged and unstaged content, untracked additions after review, unborn branches, renames, stale approvals, operation markers, hook output, hook-edited index contents, signing failures, templates, draft isolation and bare-remote push rejection and retry.
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh` and install or launch the local review bundle against disposable repositories. In Changes, test multi-selection, stage and unstage, diff refresh, template replacement and commit confirmation. Use a local bare remote to exercise the separate outgoing review, then add a rejecting pre-receive hook and verify Git retains the local commit. Test restart with an unfinished draft, separate Light and Dark themes, both presentation modes and the popover handoff. Verify commit history and reminder reconciliation after external changes. Use a disposable signing key and trust configuration for any end-to-end signing check. Use a disposable managed GitHub repository for live issue and pull request navigation.
+
+### 0.6.5 Inspector performance
+
+The existing `LOOKOUT_BENCHMARK=1 scripts/test.sh --filter benchmarkInspectorLoads` fixture measured the following on Apple Silicon running macOS 27.3. These single-run figures include Git subprocesses and parsing. Diff rendering is capped at 8,000 lines.
+
+| Changed files | Displayed diff lines | Load changes | First history page | Load diff |
+| ---: | ---: | ---: | ---: | ---: |
+| 5 | 27 | 19.8 ms | 12.8 ms | 19.1 ms |
+| 1,201 | 8,000 | 21.2 ms | 13.0 ms | 35.3 ms |
