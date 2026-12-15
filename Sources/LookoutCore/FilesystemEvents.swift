@@ -104,10 +104,11 @@ final class FilesystemEvents: FilesystemWatching {
 enum FilesystemInvalidation {
     static func route(_ events: [FilesystemEvent], roots: [String], rules: DirectoryExclusions,
                       items: [String: Repository], metadataOwners: [String: Set<String>])
-        -> (checks: Set<String>, scans: Set<String>) {
-        if events.contains(where: \.requiresReconciliation) { return (Set(items.keys), Set(roots)) }
+        -> (checks: Set<String>, scans: Set<String>, modified: Set<String>) {
+        if events.contains(where: \.requiresReconciliation) { return (Set(items.keys), Set(roots), []) }
         var checks = Set<String>()
         var scans = Set<String>()
+        var modified = Set<String>()
         for event in events {
             if RepositoryDiscovery.name(of: event.path) == ".git" {
                 let parent = RepositoryDiscovery.parent(of: event.path)
@@ -136,13 +137,15 @@ enum FilesystemInvalidation {
                 cursor = RepositoryDiscovery.parent(of: cursor)
             }
             guard !crossedGit, !rules.contains(event.path) else { continue }
-            checks.formUnion(activeAncestors(of: event.path, items: items))
+            let affected = activeAncestors(of: event.path, items: items)
+            checks.formUnion(affected)
+            modified.formUnion(affected)
             if event.isDirectoryChange {
                 scans.formUnion(roots.filter { RepositoryDiscovery.contains(event.path, in: $0)
                     || RepositoryDiscovery.contains($0, in: event.path) })
             }
         }
-        return (checks, scans)
+        return (checks, scans, modified)
     }
 
     private static func activeAncestors(of path: String, items: [String: Repository]) -> Set<String> {

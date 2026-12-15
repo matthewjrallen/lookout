@@ -14,6 +14,8 @@ public struct RepositoryPersonalisation: Codable, Equatable, Sendable {
     public var name = ""
     public var icon = RepositoryIcon.automatic
     public var colour: String?
+    public var group: UUID?
+    public var tags: Set<UUID>?
 
     public init() {}
 

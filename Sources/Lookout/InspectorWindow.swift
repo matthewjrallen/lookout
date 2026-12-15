@@ -264,7 +264,10 @@ struct InspectorView: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        RepositoryIdentityIcon(path: repository.path, appearance: preferences.personalisation(for: repository), size: 28)
+                        if preferences.repositoryDisplay.showsIcons {
+                            RepositoryIdentityIcon(path: repository.path, appearance: preferences.personalisation(for: repository),
+                                                   size: 28, showsColour: preferences.repositoryDisplay.showsColours)
+                        }
                         Text(preferences.displayName(for: repository)).font(.title2.weight(.semibold)).lineLimit(1)
                             .foregroundStyle(palette.primaryText)
                         if let personalise {

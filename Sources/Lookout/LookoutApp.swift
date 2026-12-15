@@ -36,7 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let login = LoginRegistration()
     private let applications = DeveloperApplications()
     private let keyboard = PopoverKeyboard()
-    private let repositoryState = MainRepositoryState()
+    private lazy var repositoryState: MainRepositoryState = {
+        let state = MainRepositoryState()
+        state.filter = preferences.repositoryFilters.status
+        return state
+    }()
     private let settingsNavigation = SettingsNavigation()
     private let summarySelection = NotificationSummarySelection()
     private lazy var notificationDelivery = MacNotificationDelivery()

@@ -102,6 +102,7 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
     var hasMatchingRemoteBranch: Bool?
     var localStatusFingerprint: String?
     public internal(set) var lastActivity: Date?
+    public internal(set) var lastModification: Date?
     public internal(set) var lastCommit: Date?
     public internal(set) var lastExplicitFetch: Date?
 

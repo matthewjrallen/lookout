@@ -91,6 +91,21 @@ struct RepositoryAppearanceEditor: View {
                     }
                 }
                 RepositoryColourPicker(colour: $draft.colour, allowsThemeAccent: true)
+                Picker("Group", selection: $draft.group) {
+                    Text("Ungrouped").tag(UUID?.none)
+                    ForEach(preferences.repositoryOrganisation.groups) { Text($0.name).tag(Optional($0.id)) }
+                }
+                if !preferences.repositoryOrganisation.tags.isEmpty {
+                    Menu("Lookout Tags") {
+                        ForEach(preferences.repositoryOrganisation.tags) { tag in
+                            Toggle(tag.name, isOn: Binding(get: { draft.tags?.contains(tag.id) == true }, set: { selected in
+                                var tags = draft.tags ?? []
+                                if selected { tags.insert(tag.id) } else { tags.remove(tag.id) }
+                                draft.tags = tags
+                            }))
+                        }
+                    }
+                }
             }
             HStack {
                 RepositoryIdentityIcon(path: repository.path, appearance: draft, size: 30)

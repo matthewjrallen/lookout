@@ -131,8 +131,12 @@ public struct GitClient: IndependentRemoteChecking {
         result.localStatusFingerprint = fingerprint
         if repository.tree != nil, let previous = repository.localStatusFingerprint, previous != fingerprint {
             result.lastActivity = result.localCheckedAt
+            if repository.tree?.branch == tree.branch, !tree.isClean || repository.tree?.isClean == false {
+                result.lastModification = result.localCheckedAt
+            }
         } else if repository.tree == nil, !tree.isClean {
             result.lastActivity = result.localCheckedAt
+            result.lastModification = result.localCheckedAt
         }
         if repository.tree?.head != tree.head || (tree.head != nil && result.lastCommit == nil) {
             result.lastCommit = tree.head == nil ? nil : await commitDate(executable, path)

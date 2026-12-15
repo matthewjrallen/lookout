@@ -44,14 +44,14 @@ final class SettingsNavigation {
         private var keywords: String {
             switch self {
             case .general: "menu bar icon attention badge focus search startup dock launch login restore defaults"
-            case .appearance: "theme colour color light dark system native gradient"
+            case .appearance: "theme colour color light dark system native gradient repository symbols icons contrast"
             case .folders: "monitored folders add remove scan filesystem events local status remote fetch refresh intervals discovery"
             case .exclusions: "ignore paths directory names rules excluded repositories"
             case .tools: "preferred applications editor terminal browser"
             case .github: "issues milestones pull requests actions workflows releases token CLI Codex"
             case .git: "quick actions bulk pull push publish default branch concurrent fetch operation history commits staging index draft templates signing diff"
             case .branches: "branch selector suggestions stale tip stash untracked staged index"
-            case .repositories: "repository list sort group synchronised visibility favourites"
+            case .repositories: "repository list sort group organisation manage tags compact expanded synchronised visibility favourites"
             case .shortcuts: "global shortcut hotkey hyperkey recorder popover toggle lookout"
             case .notifications: "permission alert incoming reminders unpushed uncommitted daily summary working hours quiet period history"
             case .updates: "Sparkle version software automatic stable pre-release prerelease channel"

@@ -94,7 +94,35 @@ struct RepositoryStatusTests {
         try git(repo, "remote", "add", "origin", remote.path)
         try git(repo, "switch", "-c", "fix/local-work")
         _ = try await waitForText(in: popoverView) { $0.contains("Unpublished Branches") && $0.contains("Unpublished branch") }
-        try LookoutNativeCapture.write(window, named: "0.7.0-unpublished-branch")
+        try LookoutNativeCapture.write(window, named: "unpublished-branch", version: "0.7.0")
+
+        let current = try #require(monitor.repositories.first { $0.id == initial.id })
+        let group = RepositoryGroupDefinition(name: "Client Projects")
+        let tag = RepositoryTag(name: "Swift")
+        #expect(preferences.saveGroup(group))
+        #expect(preferences.saveTag(tag))
+        var appearance = RepositoryPersonalisation()
+        appearance.name = "Field Notes"
+        appearance.icon = .symbol("book")
+        appearance.colour = "28948F"
+        appearance.group = group.id
+        appearance.tags = [tag.id]
+        preferences.setPersonalisation(appearance, for: current)
+        preferences.repositoryGrouping = .custom
+        for mode in RepositoryDisplayMode.allCases {
+            preferences.repositoryDisplay.mode = mode
+            try await Task.sleep(for: .milliseconds(150))
+            _ = try await waitForText(in: popoverView) {
+                $0.contains("Field Notes") && $0.contains("Client Projects") && (mode != .expanded || $0.contains("Swift"))
+            }
+            try LookoutNativeCapture.write(window, named: mode.rawValue.lowercased(), version: "0.7.0")
+        }
+        inspector.personalise(current)
+        let editor = try #require(inspectorWindow.attachedSheet)
+        let editorView = try #require(editor.contentView)
+        _ = try await waitForText(in: editorView) { $0.contains("Personalise Repository") && $0.contains("Field Notes") }
+        try LookoutNativeCapture.write(editor, named: "personalise", version: "0.7.0")
+        inspectorWindow.endSheet(editor)
     }
 
     private func git(_ directory: URL, _ arguments: String...) throws {

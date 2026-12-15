@@ -35,6 +35,7 @@ public final class Monitor {
     private var eventTimer: Task<Void, Never>?
     private var bufferedEvents: [FilesystemEvent] = []
     private var readyChecks: Set<String> = []
+    private var modificationTimes: [String: Date] = [:]
     private var readyScans: Set<String> = []
     private var firstEvent: ContinuousClock.Instant?
     private var localDue = Date.distantPast
@@ -375,6 +376,7 @@ public final class Monitor {
             next[path] = repository
         }
         items = next
+        modificationTimes = modificationTimes.filter { next[$0.key] != nil }
         revisions = revisions.filter { next[$0.key] != nil }
         operationRevisions = operationRevisions.filter { next[$0.key] != nil || operationPaths.contains($0.key) }
         repositories = items.values.sorted {
@@ -407,6 +409,10 @@ public final class Monitor {
                    !operationIsActive(result) {
                     // A fetch may have completed while this local snapshot was being read.
                     var result = result
+                    if let date = modificationTimes[result.path] {
+                        result.lastModification = max(result.lastModification ?? .distantPast, date)
+                        result.lastActivity = max(result.lastActivity ?? .distantPast, date)
+                    }
                     if let current = items[result.path], current.remote.upstream == result.remote.upstream,
                        current.remote != snapshot[index].remote,
                        checker is any IndependentRemoteChecking {
@@ -550,6 +556,8 @@ public final class Monitor {
               !changes.checks.isEmpty || !changes.scans.isEmpty else { return }
         readyChecks.formUnion(changes.checks)
         readyScans.formUnion(changes.scans)
+        let date = Date()
+        for path in changes.modified { modificationTimes[path] = date }
         if !localRefreshing { enqueue([]) }
     }
 

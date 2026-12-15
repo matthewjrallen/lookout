@@ -82,6 +82,69 @@ public final class Preferences {
     public private(set) var personalisations: [String: RepositoryPersonalisation] {
         didSet { defaults.set(try? PropertyListEncoder().encode(personalisations), forKey: "repositoryPersonalisation") }
     }
+    public var repositoryOrganisation: RepositoryOrganisation {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryOrganisation), forKey: "repositoryOrganisation") }
+    }
+    public var repositoryDisplay: RepositoryDisplayPreferences {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryDisplay), forKey: "repositoryDisplay") }
+    }
+    public var repositoryFilters: RepositoriesFilter {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryFilters), forKey: "repositoryFilters") }
+    }
+    private var temporaryGroupExpansion = [String: Bool]()
+
+    @discardableResult public func saveGroup(_ definition: RepositoryGroupDefinition) -> Bool {
+        var value = definition
+        value.name = RepositoryOrganisation.normalisedName(value.name)
+        guard !value.name.isEmpty, !repositoryOrganisation.groups.contains(where: {
+            $0.id != value.id && RepositoryOrganisation.equivalentNames($0.name, value.name)
+        }) else { return false }
+        if let position = repositoryOrganisation.groups.firstIndex(where: { $0.id == value.id }) {
+            repositoryOrganisation.groups[position] = value
+        } else { repositoryOrganisation.groups.append(value) }
+        return true
+    }
+
+    public func deleteGroup(_ id: UUID) {
+        repositoryOrganisation.groups.removeAll { $0.id == id }
+        if repositoryFilters.group == id { repositoryFilters.group = nil }
+        for key in personalisations.keys where personalisations[key]?.group == id {
+            personalisations[key]?.group = nil
+            if personalisations[key] == .init() { personalisations.removeValue(forKey: key) }
+        }
+    }
+
+    @discardableResult public func saveTag(_ definition: RepositoryTag) -> Bool {
+        var value = definition
+        value.name = RepositoryOrganisation.normalisedName(value.name)
+        guard !value.name.isEmpty, !repositoryOrganisation.tags.contains(where: {
+            $0.id != value.id && RepositoryOrganisation.equivalentNames($0.name, value.name)
+        }) else { return false }
+        if let position = repositoryOrganisation.tags.firstIndex(where: { $0.id == value.id }) {
+            repositoryOrganisation.tags[position] = value
+        } else { repositoryOrganisation.tags.append(value) }
+        return true
+    }
+
+    @discardableResult public func deleteUnusedTag(_ id: UUID) -> Bool {
+        guard !personalisations.values.contains(where: { $0.tags?.contains(id) == true }) else { return false }
+        repositoryOrganisation.tags.removeAll { $0.id == id }
+        repositoryFilters.tags.remove(id)
+        return true
+    }
+
+    public func updateOrganisation(for repositories: [Repository],
+                                   change: (inout RepositoryPersonalisation) -> Void) {
+        var values = personalisations
+        for repository in repositories {
+            let id = repository.notificationID
+            var value = values[id] ?? .init()
+            change(&value)
+            if value.tags?.isEmpty == true { value.tags = nil }
+            values[id] = value == .init() ? nil : value
+        }
+        personalisations = values
+    }
 
     public func personalisation(for repository: Repository) -> RepositoryPersonalisation {
         personalisations[repository.notificationID] ?? .init()
@@ -94,6 +157,7 @@ public final class Preferences {
     public func setPersonalisation(_ value: RepositoryPersonalisation, for repository: Repository) {
         var value = value
         value.name = value.customName ?? ""
+        if value.tags?.isEmpty == true { value.tags = nil }
         personalisations[repository.notificationID] = value == .init() ? nil : value
     }
     public private(set) var branchIssues: [String: [String: BranchIssue]] {
@@ -196,11 +260,23 @@ public final class Preferences {
         if value { favourites.append(RepositoryPreference(path: repository.path, identity: repository.identity)) }
     }
 
-    public func isGroupExpanded(_ id: String) -> Bool { groupExpansion[id] ?? (id != "collapsed-current") }
+    public func isGroupExpanded(_ id: String) -> Bool {
+        let saved = repositoryDisplay.remembersGroups ? groupExpansion : temporaryGroupExpansion
+        return saved[id] ?? (id != "collapsed-current")
+    }
 
-    public func setGroupExpanded(_ id: String, _ expanded: Bool) { groupExpansion[id] = expanded }
+    public func setGroupExpanded(_ id: String, _ expanded: Bool) {
+        if repositoryDisplay.remembersGroups { groupExpansion[id] = expanded }
+        else { temporaryGroupExpansion[id] = expanded }
+    }
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
+        repositoryOrganisation = defaults.data(forKey: "repositoryOrganisation")
+            .flatMap { try? PropertyListDecoder().decode(RepositoryOrganisation.self, from: $0) } ?? .init()
+        repositoryDisplay = defaults.data(forKey: "repositoryDisplay")
+            .flatMap { try? PropertyListDecoder().decode(RepositoryDisplayPreferences.self, from: $0) } ?? .init()
+        repositoryFilters = defaults.data(forKey: "repositoryFilters")
+            .flatMap { try? PropertyListDecoder().decode(RepositoriesFilter.self, from: $0) } ?? .init()
         personalisations = defaults.data(forKey: "repositoryPersonalisation")
             .flatMap { try? PropertyListDecoder().decode([String: RepositoryPersonalisation].self, from: $0) } ?? [:]
         issueBranchNaming = defaults.data(forKey: "issueBranchNaming")

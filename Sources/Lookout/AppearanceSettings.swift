@@ -42,6 +42,8 @@ struct AppearanceSettings: View {
 
             Toggle("Gradient backgrounds", isOn: $preferences.appearance.gradientBackgrounds)
                 .help("Increase Contrast and Reduce Transparency also suppress gradients.")
+            Toggle("Show repository icons", isOn: $preferences.repositoryDisplay.showsIcons)
+            Toggle("Show repository colours", isOn: $preferences.repositoryDisplay.showsColours)
             Toggle("Use different themes for Light and Dark appearance", isOn: Binding(
                 get: { preferences.appearance.usesSeparateThemes },
                 set: { value in
