@@ -17,6 +17,7 @@ enum BranchPage {
 
 @MainActor
 final class BranchWindows: NSObject, NSWindowDelegate {
+    weak var github: GitHubStore?
     let monitor: Monitor
     let preferences: Preferences
     let queue: GitOperationQueue
@@ -59,7 +60,7 @@ final class BranchWindows: NSObject, NSWindowDelegate {
                               backing: .buffered, defer: false)
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             switch page {
-            case .branches: BranchManager(initial: repository, windows: self)
+            case .branches: BranchManager(initial: repository, windows: self).environment(github)
             case .stashes: StashManager(initial: repository, windows: self)
             case .review(let request):
                 BranchConfirmation(repository: repository, windows: self, initial: request, close: { [weak window] in window?.close() })

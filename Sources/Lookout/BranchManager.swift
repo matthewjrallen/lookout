@@ -87,6 +87,7 @@ struct BranchManager: View {
                                     }
                                 }
                             }
+                            GitHubRepositoryActions(repository: repository)
                             if embedded { Button("Manage Branches…") { windows.show(.branches, repository) } }
                             if repository.offersPublish {
                                 Button("Publish Branch…") { windows.show(.review(.init(.publish)), repository) }.disabled(blocked)

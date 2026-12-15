@@ -27,6 +27,7 @@ struct PopoverView: View {
     var showSummary: () -> Void = {}
     var branches: BranchWindows? = nil
 
+    @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<Feedback?> private var feedback: Feedback?
@@ -144,6 +145,10 @@ struct PopoverView: View {
                     .font(.caption).foregroundStyle(palette.secondaryText)
             }
             Spacer()
+            if let github, github.settings.enabled && github.settings.button {
+                Button { github.open() } label: { Image(systemName: "point.3.connected.trianglepath.dotted").frame(width: 20, height: 20) }
+                    .help("GitHub Dashboard").accessibilityLabel("GitHub Dashboard")
+            }
             Button(action: monitor.refresh) {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
@@ -383,6 +388,9 @@ struct PopoverView: View {
                 }
             }
             .padding(.trailing, 6)
+            if let github, github.user != nil, expanded || github.settings.collapsed {
+                GitHubIndicators(store: github, repository: repository)
+            }
             if expanded {
                 ThemeDivider().padding(.horizontal, 10)
                 repositoryToolbar(repository, favourite: favourite)
@@ -432,6 +440,20 @@ struct PopoverView: View {
                     .disabled(!canOpen(repository))
             }
             toolbarItem("Remote") { toolbarRemoteAction(repository) }
+            if let github, let name = github.name(repository) {
+                toolbarItem("GitHub") {
+                    Menu {
+                        GitHubRepositoryDestinations(store: github, name: name)
+                    } label: {
+                        Label("GitHub", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.iconOnly)
+                    } primaryAction: {
+                        github.open(name, .overview)
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Open GitHub Dashboard for " + repository.name + ". Use the arrow for destinations.")
+                    .accessibilityIdentifier("repository-github-action")
+                }
+            }
             toolbarItem("Copy") {
                 Menu {
                     clipboardActions(repository)
@@ -459,7 +481,9 @@ struct PopoverView: View {
 
     private func toolbarItem(_ title: String, @ViewBuilder control: () -> some View) -> some View {
         VStack(spacing: 3) {
-            control().font(.system(size: 14)).frame(height: 18)
+            control().font(.system(size: 14)).frame(height: 20)
+                .padding(.horizontal, 4)
+                .modifier(ThemeRowBackground(selected: false, base: palette.input, cornerRadius: 5))
             Text(title).font(.caption2).foregroundStyle(palette.secondaryText).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
@@ -506,6 +530,7 @@ struct PopoverView: View {
             if let url = URL(string: $0) { openWebsite(url) }
         }
         Divider()
+        GitHubRepositoryActions(repository: repository)
         websiteActions(repository).menuItems
         if let notifications {
             RepositoryNotificationMenu(repository: repository, preferences: preferences, service: notifications)
@@ -776,11 +801,14 @@ private struct RepositoryRow: View {
                 typeIndicator("Git submodule", icon: "square.stack")
             }
             Button(action: toggle) {
-                Text(repository.name)
-                .font(.subheadline.weight(.semibold))
+                HStack(spacing: 4) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.bold()).accessibilityHidden(true)
+                    Text(repository.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1).truncationMode(.tail)
+                }
                 .foregroundStyle(palette.primaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
             }
             .buttonStyle(.borderless)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -793,9 +821,13 @@ private struct RepositoryRow: View {
                         Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
                         Text(repository.branchTitle).lineLimit(1).truncationMode(.middle)
                         if branches != nil { Image(systemName: "chevron.down").imageScale(.small) }
-                    }.font(.caption).foregroundStyle(palette.secondaryText)
+                    }
+                    .font(.caption).foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .modifier(ThemeRowBackground(selected: false, base: palette.input, cornerRadius: 5))
                 }
-                .buttonStyle(.borderless).help(repository.branchTitle)
+                .buttonStyle(.borderless)
+                .help(branches == nil ? repository.branchTitle : "Choose a branch · " + repository.branchTitle)
                 .accessibilityLabel("Branch " + repository.branchTitle)
                 .popover(isPresented: $selecting, arrowEdge: .bottom) {
                     if let branches {

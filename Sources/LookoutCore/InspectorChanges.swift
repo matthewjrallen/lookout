@@ -135,7 +135,7 @@ public struct InspectionDiff: Equatable, Sendable {
 
     static let lineLimit = 8_000
 
-    init(_ data: Data, truncated: Bool = false, preview: Bool = false, binaryPreview: Bool = false) {
+    public init(_ data: Data, truncated: Bool = false, preview: Bool = false, binaryPreview: Bool = false) {
         if data.contains(0) {
             lines = []
             text = ""

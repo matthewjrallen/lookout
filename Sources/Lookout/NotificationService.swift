@@ -16,6 +16,7 @@ enum NotificationDestination: Equatable {
     case summary
     case history
     case settings
+    case github(String)
 }
 
 struct NotificationHistoryEntry: Codable, Equatable, Identifiable {
@@ -41,7 +42,7 @@ struct LocalNotification {
     let target: Target
 
     enum Target: String {
-        case repository, summary, history, settings
+        case repository, summary, history, settings, github
     }
 }
 
@@ -126,6 +127,7 @@ final class MacNotificationDelivery: NSObject, NotificationDelivery, UNUserNotif
             return repositoryID.map(NotificationDestination.inspect)
         case (.summary, "summary"), (.summary, UNNotificationDefaultActionIdentifier): return .summary
         case (.history, "history"), (.history, UNNotificationDefaultActionIdentifier): return .history
+        case (.github, UNNotificationDefaultActionIdentifier): return repositoryID.map(NotificationDestination.github)
         case (.settings, UNNotificationDefaultActionIdentifier): return .settings
         default: return nil
         }
@@ -226,6 +228,18 @@ final class NotificationService {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func sendGitHub(_ event: String, local: String, route: String) async {
+        let date = clock()
+        let options = preferences.notifications
+        guard !sleeping, permission == .allowed, options.hours.allows(date, calendar: calendar()),
+              !options.isSilenced(local, at: date) else { return }
+        let alert = LocalNotification(id: UUID().uuidString, title: "Lookout · GitHub", body: event,
+                                      repositoryID: route, target: .github)
+        let submitted = await submit(alert)
+        record([NotificationHistoryEntry(date: date, kind: .github, title: alert.title, detail: event,
+                                         repositoryID: local, submitted: submitted)])
     }
 
     func sendTest() async {

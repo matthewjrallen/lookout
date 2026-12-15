@@ -83,7 +83,7 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
                                  editWebsites: { [weak self] in self?.editWebsites(for: $0) }, navigation: navigation,
                                  gitOperations: gitOperations, performGitAction: performGitAction,
                                  showGitHistory: showGitHistory, notifications: notifications, branches: branches)
-        let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view })
+        let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view.environment(branches?.github) })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

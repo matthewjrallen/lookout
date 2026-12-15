@@ -247,3 +247,24 @@ private struct AccentButtonStyle: ButtonStyle {
                         in: .rect(cornerRadius: 6))
     }
 }
+
+// Small controls embedded in rows still need a visible hit area and keyboard focus.
+struct CompactActionStyle: ButtonStyle {
+    @Environment(\.themePalette) private var palette
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .contentShape(RoundedRectangle(cornerRadius: 5))
+            .modifier(ThemeRowBackground(selected: false, base: palette.input, cornerRadius: 5))
+            .overlay {
+                let shape = RoundedRectangle(cornerRadius: 5)
+                if configuration.isPressed { shape.fill(palette.pressed.opacity(0.35)).allowsHitTesting(false) }
+                if focused { shape.strokeBorder(palette.selectionHighlight).allowsHitTesting(false) }
+            }
+            .opacity(enabled ? 1 : 0.55)
+    }
+}

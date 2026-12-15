@@ -1,7 +1,7 @@
 import Foundation
 
 public enum NotificationKind: String, CaseIterable, Codable, Identifiable, Sendable {
-    case incoming, unpushed, uncommitted, summary, test
+    case incoming, unpushed, uncommitted, summary, test, github
 
     public var id: Self { self }
     public var title: String {
@@ -11,6 +11,7 @@ public enum NotificationKind: String, CaseIterable, Codable, Identifiable, Senda
         case .uncommitted: "Uncommitted changes"
         case .summary: "End-of-day summary"
         case .test: "Test notification"
+        case .github: "GitHub activity"
         }
     }
 }
@@ -138,7 +139,7 @@ public struct NotificationPreferences: Codable, Equatable, Sendable {
         case .unpushed: return value?.unpushed ?? unpushed
         case .uncommitted: return value?.uncommitted ?? uncommitted
         case .summary: return summary.enabled && (value?.summary ?? true)
-        case .test: return true
+        case .test, .github: return true
         }
     }
 

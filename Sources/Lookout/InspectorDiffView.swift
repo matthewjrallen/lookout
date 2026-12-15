@@ -123,7 +123,7 @@ struct InspectorPatchView: View {
     }
 }
 
-private struct UnifiedDiffText: NSViewRepresentable {
+struct UnifiedDiffText: NSViewRepresentable {
     let diff: InspectionDiff
     let options: DiffOptions
 
