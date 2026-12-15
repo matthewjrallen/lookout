@@ -127,44 +127,59 @@ struct GitHubDetail: View {
         Button(kind.rawValue + "…") { store.compose(kind, repo: item.repo, item: item) }
     }
 
+    private var matchingRuns: [GHItem] {
+        guard let head = item.head, let repo = head.repo?.full_name.lowercased() else { return [] }
+        let runs = store.feeds[item.repo]?[.runs]?.items ?? []
+        return runs.filter { $0.isRun(for: repo, branch: head.ref, sha: head.sha) }
+    }
+
     private var pullSummary: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text((item.head?.repo?.full_name ?? "Deleted fork") + ":" + (item.head?.ref ?? "—") + " → " + (item.base?.ref ?? "—")).bold()
-            Text((item.draft == true ? "Draft · " : "") + item.review + " · Checks " + item.checks.lowercased())
-            if let head = item.head, let repo = head.repo?.full_name.lowercased(),
-               let run = store.feeds[item.repo]?[.runs]?.items.first(where: {
-                   $0.isRun(for: repo, branch: head.ref, sha: head.sha)
-               }) {
-                Button(run.heading + " · " + run.phase) { store.open(item.repo, .runs, item: run) }
-            }
-            if let requirements = item.decision?.baseRef?.branchProtectionRule {
-                Text("Required approvals · \(requirements.requiredApprovingReviewCount ?? 0)")
-                Text("Required checks · " + (requirements.requiredStatusCheckContexts ?? []).joined(separator: ", "))
-            }
-            if item.decision?.mergeQueue != nil { Text("Merge queue required. Open on GitHub.") }
-            Text("Merge · " + (item.decision?.mergeStateStatus ?? "Unknown") + " · Files " +
-                ((item.decision?.changedFiles ?? item.changed_files).map(String.init) ?? "Unknown"))
+            let source = item.head?.repo?.full_name ?? "Deleted fork"
+            let draft = item.draft == true ? "Draft · " : ""
+            Text("\(source):\(item.head?.ref ?? "—") → \(item.base?.ref ?? "—")").bold()
+            Text("\(draft)\(item.review) · Checks \(item.checks.lowercased())")
+            if let run = matchingRuns.first { runButton(run) }
+            mergeSummary
             if let head = item.head, let repo = head.repo?.full_name.lowercased(),
                let local = store.repositories.first(where: { $0.githubRemotes.values.contains(repo) }) {
                 Button("Find Local Branch…") {
-                    Task {
-                        do {
-                            let data = try await BranchIntelligence(git: GitClient()).snapshot(local,
-                                rules: store.preferences.branches.rules(local), includeMerged: false)
-                            let names = local.githubRemotes.filter { $0.value == repo }.keys
-                            let refs = names.map { "refs/remotes/" + $0 + "/" + head.ref }
-                            guard let branch = data.branches.first(where: { $0.local && refs.contains($0.upstream) }) ??
-                                data.branches.first(where: { refs.contains($0.id) && $0.commit.id == head.sha }) else {
-                                problem = "No matching tracking branch. Open on GitHub or use Terminal."
-                                return
-                            }
-                            if branch == data.current { problem = "Already on \(branch.name)." }
-                            else { store.branchAction?(.review(branch.switchRequest), local) }
-                        } catch { problem = "Cannot resolve the local branch. Open on GitHub." }
-                    }
+                    Task { await findBranch(local, repo: repo, head: head) }
                 }
             }
         }
+    }
+
+    private func runButton(_ run: GHItem) -> some View {
+        Button(run.heading + " · " + run.phase) { store.open(item.repo, .runs, item: run) }
+    }
+
+    @ViewBuilder private var mergeSummary: some View {
+        if let requirements = item.decision?.baseRef?.branchProtectionRule {
+            Text("Required approvals · \(requirements.requiredApprovingReviewCount ?? 0)")
+            let required = requirements.requiredStatusCheckContexts ?? []
+            Text("Required checks · " + required.joined(separator: ", "))
+        }
+        if item.decision?.mergeQueue != nil { Text("Merge queue required. Open on GitHub.") }
+        let count = item.decision?.changedFiles ?? item.changed_files
+        let changed = count.map { String($0) } ?? "Unknown"
+        Text("Merge · \(item.decision?.mergeStateStatus ?? "Unknown") · Files \(changed)")
+    }
+
+    private func findBranch(_ local: Repository, repo: String, head: GHRef) async {
+        do {
+            let data = try await BranchIntelligence(git: GitClient()).snapshot(local,
+                rules: store.preferences.branches.rules(local), includeMerged: false)
+            let names = local.githubRemotes.filter { $0.value == repo }.keys
+            let refs = names.map { "refs/remotes/" + $0 + "/" + head.ref }
+            guard let branch = data.branches.first(where: { $0.local && refs.contains($0.upstream) }) ??
+                data.branches.first(where: { refs.contains($0.id) && $0.commit.id == head.sha }) else {
+                problem = "No matching tracking branch. Open on GitHub or use Terminal."
+                return
+            }
+            if branch == data.current { problem = "Already on \(branch.name)." }
+            else { store.branchAction?(.review(branch.switchRequest), local) }
+        } catch { problem = "Cannot resolve the local branch. Open on GitHub." }
     }
 
     @ViewBuilder private var discussion: some View {
@@ -173,49 +188,56 @@ struct GitHubDetail: View {
             thread(reviews)
             thread(inline)
             Text("Open on GitHub to reply inline or manage threads.").foregroundStyle(.secondary)
-        case "Commits":
-            ForEach(commits, id: \.sha) { commit in
-                Text(commit.sha).font(.caption.monospaced()).textSelection(.enabled)
-                Text(commit.commit.message).textSelection(.enabled)
-                ThemeDivider()
+        case "Commits": commitList
+        case "Files": fileList
+        case "Checks": checkList
+        default: conversation
+        }
+    }
+
+    @ViewBuilder private var commitList: some View {
+        ForEach(commits, id: \.sha) { commit in
+            Text(commit.sha).font(.caption.monospaced()).textSelection(.enabled)
+            Text(commit.commit.message).textSelection(.enabled)
+            ThemeDivider()
+        }
+        if commits.count >= 250 { Text("GitHub limits this view to 250 commits. Open on GitHub for more.") }
+    }
+
+    @ViewBuilder private var fileList: some View {
+        Text("Remote pull request changes").font(.headline)
+        Text("Patches may be incomplete for large or binary files. GitHub returns at most 3,000 files.")
+            .font(.caption).foregroundStyle(.secondary)
+        ForEach(files, id: \.filename) { file in
+            DisclosureGroup(file.status + " · " + file.filename) {
+                if let patch = file.patch {
+                    UnifiedDiffText(diff: InspectionDiff(Data(patch.utf8)), options: store.preferences.diffOptions)
+                        .frame(height: 320)
+                } else { Text("Patch unavailable. Open on GitHub.") }
             }
-            if commits.count >= 250 { Text("GitHub limits this view to 250 commits. Open on GitHub for more.") }
-        case "Files":
-            Text("Remote pull request changes").font(.headline)
-            Text("Patches may be incomplete for large or binary files. GitHub returns at most 3,000 files.")
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(files, id: \.filename) { file in
-                DisclosureGroup(file.status + " · " + file.filename) {
-                    if let patch = file.patch {
-                        UnifiedDiffText(diff: InspectionDiff(Data(patch.utf8)), options: store.preferences.diffOptions)
-                            .frame(height: 320)
-                    } else { Text("Patch unavailable. Open on GitHub.") }
-                }
-            }
-        case "Checks":
-            Text("Combined status · " + item.checks).font(.headline)
-            if let head = item.head, let name = head.repo?.full_name.lowercased() {
-                ForEach(store.feeds[item.repo]?[.runs]?.items.filter {
-                    $0.isRun(for: name, branch: head.ref, sha: head.sha)
-                } ?? []) { run in
-                    Button(run.heading + " · " + run.phase) { store.open(item.repo, .runs, item: run) }
-                }
-            }
-            ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                Text(check.name + " · " + (check.conclusion ?? check.status))
-            }
-            Text("Check branch-specific requirements and review threads on GitHub.")
-        default:
-            GitHubMarkdown(item.text)
-            Text("Conversation · \(comments.count)").font(.headline)
-            thread(comments, editable: true)
-            ForEach(activity) { entry in
-                if let linked = entry.source?.issue, let url = GitHubID.website(linked.html_url) {
-                    Link(linked.badge + " " + linked.heading, destination: url)
-                } else {
-                    Text((entry.user?.login ?? "GitHub") + " · " + (entry.event ?? "") + " · " + (entry.updated_at ?? ""))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+        }
+    }
+
+    @ViewBuilder private var checkList: some View {
+        Text("Combined status · " + item.checks).font(.headline)
+        ForEach(matchingRuns) { run in runButton(run) }
+        ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
+            Text(check.name + " · " + (check.conclusion ?? check.status))
+        }
+        Text("Check branch-specific requirements and review threads on GitHub.")
+    }
+
+    @ViewBuilder private var conversation: some View {
+        GitHubMarkdown(item.text)
+        Text("Conversation · \(comments.count)").font(.headline)
+        thread(comments, editable: true)
+        ForEach(activity) { entry in
+            if let linked = entry.source?.issue, let url = GitHubID.website(linked.html_url) {
+                Link(linked.badge + " " + linked.heading, destination: url)
+            } else {
+                let actor = entry.user?.login ?? "GitHub"
+                Text([actor, entry.event ?? "", entry.updated_at ?? ""].joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -272,16 +294,27 @@ struct GitHubDetail: View {
     }
 
     @ViewBuilder private var workflow: some View {
-        Text((item.head_branch ?? "") + " · " + (item.event ?? "") + " · " + (item.head_sha ?? ""))
+        let identity: [String] = [item.head_branch ?? "", item.event ?? "", item.head_sha ?? ""]
+        Text(identity.joined(separator: " · "))
             .textSelection(.enabled)
         Text("Started " + (item.run_started_at ?? "—"))
         if !item.active {
             let finish = jobs.compactMap(\.completed_at).max() ?? item.updated_at
             Text("Last job finished " + (finish ?? "—") + " · " + duration(item.run_started_at, finish))
         }
+        jobList
+        jobLog
+        Button("Create Troubleshooting Prompt…") {
+            store.prompt = GitHubPrompt(items: [item], jobs: jobs.filter { $0.conclusion == "failure" }.map(\.failure),
+                                        log: String(relevantLog.prefix(32000)))
+        }
+    }
+
+    @ViewBuilder private var jobList: some View {
         ForEach(jobs) { job in
             VStack(alignment: .leading, spacing: 6) {
-                Text(job.name + " · " + (job.conclusion ?? job.status) + " · " + duration(job.started_at, job.completed_at)).bold()
+                let elapsed = duration(job.started_at, job.completed_at)
+                Text("\(job.name) · \(job.conclusion ?? job.status) · \(elapsed)").bold()
                 ForEach(Array((job.steps ?? []).enumerated()), id: \.offset) { _, step in
                     Label(step.name + " · " + (step.conclusion ?? step.status),
                           systemImage: step.conclusion == "failure" ? "xmark.circle" : "circle")
@@ -289,6 +322,9 @@ struct GitHubDetail: View {
                 Button("Load Job Log") { store.selectedJob = job.id }.accessibilityIdentifier("load-job-log")
             }
         }
+    }
+
+    @ViewBuilder private var jobLog: some View {
         if let jobID = store.selectedJob, jobs.contains(where: { $0.id == jobID }) {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Search job log", text: $search)
@@ -310,10 +346,6 @@ struct GitHubDetail: View {
                     }
                 } catch { if !Task.isCancelled { logError = GitHubError.log.rawValue } }
             }
-        }
-        Button("Create Troubleshooting Prompt…") {
-            store.prompt = GitHubPrompt(items: [item], jobs: jobs.filter { $0.conclusion == "failure" }.map(\.failure),
-                                        log: String(relevantLog.prefix(32000)))
         }
     }
 
