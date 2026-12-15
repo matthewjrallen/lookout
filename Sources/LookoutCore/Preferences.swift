@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-public struct RefreshIntervals: Equatable, Sendable {
+public struct RefreshIntervals: Codable, Equatable, Sendable {
     public var local: Int
     public var remote: Int
     public var discovery: Int
@@ -76,6 +76,154 @@ public final class Preferences {
     public var branches: BranchPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(branches), forKey: "branches") }
     }
+    public var issueBranchNaming: IssueBranchNaming {
+        didSet { defaults.set(try? PropertyListEncoder().encode(issueBranchNaming), forKey: "issueBranchNaming") }
+    }
+    public private(set) var personalisations: [String: RepositoryPersonalisation] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(personalisations), forKey: "repositoryPersonalisation") }
+    }
+    public var repositoryOrganisation: RepositoryOrganisation {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryOrganisation), forKey: "repositoryOrganisation") }
+    }
+    public var repositoryDisplay: RepositoryDisplayPreferences {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryDisplay), forKey: "repositoryDisplay") }
+    }
+    public var repositoryFilters: RepositoriesFilter {
+        didSet { defaults.set(try? PropertyListEncoder().encode(repositoryFilters), forKey: "repositoryFilters") }
+    }
+    public private(set) var monitoringOverrides: [String: RepositoryMonitoring] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(monitoringOverrides), forKey: "monitoringOverrides") }
+    }
+
+    public func monitoring(for repository: Repository) -> RepositoryMonitoring {
+        monitoringOverrides[repository.notificationID] ?? .init()
+    }
+
+    public func setMonitoring(_ override: RepositoryMonitoring, for repository: Repository) {
+        let value = override.validated
+        monitoringOverrides[repository.notificationID] = value == .init() ? nil : value
+    }
+
+    public func applyImportedPersonalisation(_ values: [String: RepositoryPersonalisation], replace: Bool) {
+        if replace {
+            personalisations.merge(values) { _, imported in imported }
+        } else {
+            personalisations.merge(values) { local, imported in
+                var merged = local
+                if merged.name.isEmpty { merged.name = imported.name }
+                if merged.icon == .automatic { merged.icon = imported.icon }
+                merged.colour = local.colour ?? imported.colour
+                merged.group = local.group ?? imported.group
+                merged.tags = (local.tags ?? []).union(imported.tags ?? [])
+                if merged.tags?.isEmpty == true { merged.tags = nil }
+                return merged
+            }
+        }
+        personalisations = personalisations.filter { $0.value != .init() }
+    }
+
+    public func restoreRepositoryPreferences(personalisations: [String: RepositoryPersonalisation],
+                                             monitoring: [String: RepositoryMonitoring]) {
+        self.personalisations = personalisations.filter { $0.value != .init() }
+        monitoringOverrides = monitoring.filter { $0.value != .init() }.mapValues(\.validated)
+    }
+    private var temporaryGroupExpansion = [String: Bool]()
+
+    @discardableResult public func saveGroup(_ definition: RepositoryGroupDefinition) -> Bool {
+        var value = definition
+        value.name = RepositoryOrganisation.normalisedName(value.name)
+        guard !value.name.isEmpty, !repositoryOrganisation.groups.contains(where: {
+            $0.id != value.id && RepositoryOrganisation.equivalentNames($0.name, value.name)
+        }) else { return false }
+        if let position = repositoryOrganisation.groups.firstIndex(where: { $0.id == value.id }) {
+            repositoryOrganisation.groups[position] = value
+        } else { repositoryOrganisation.groups.append(value) }
+        return true
+    }
+
+    public func deleteGroup(_ id: UUID) {
+        repositoryOrganisation.groups.removeAll { $0.id == id }
+        if repositoryFilters.group == id { repositoryFilters.group = nil }
+        personalisations = personalisations.compactMapValues {
+            var value = $0
+            if value.group == id { value.group = nil }
+            return value == .init() ? nil : value
+        }
+    }
+
+    public func removeObsoleteAssignments() {
+        let groups = Set(repositoryOrganisation.groups.map(\.id))
+        let tags = Set(repositoryOrganisation.tags.map(\.id))
+        personalisations = personalisations.compactMapValues { custom in
+            var value = custom
+            if let group = value.group, !groups.contains(group) { value.group = nil }
+            let surviving = (value.tags ?? []).intersection(tags)
+            value.tags = surviving.isEmpty ? nil : surviving
+            return value == .init() ? nil : value
+        }
+        if let group = repositoryFilters.group, !groups.contains(group) { repositoryFilters.group = nil }
+        repositoryFilters.tags.formIntersection(tags)
+    }
+
+    @discardableResult public func saveTag(_ definition: RepositoryTag) -> Bool {
+        var value = definition
+        value.name = RepositoryOrganisation.normalisedName(value.name)
+        guard !value.name.isEmpty, !repositoryOrganisation.tags.contains(where: {
+            $0.id != value.id && RepositoryOrganisation.equivalentNames($0.name, value.name)
+        }) else { return false }
+        if let position = repositoryOrganisation.tags.firstIndex(where: { $0.id == value.id }) {
+            repositoryOrganisation.tags[position] = value
+        } else { repositoryOrganisation.tags.append(value) }
+        return true
+    }
+
+    @discardableResult public func deleteUnusedTag(_ id: UUID) -> Bool {
+        guard !personalisations.values.contains(where: { $0.tags?.contains(id) == true }) else { return false }
+        repositoryOrganisation.tags.removeAll { $0.id == id }
+        repositoryFilters.tags.remove(id)
+        return true
+    }
+
+    public func updateOrganisation(for repositories: [Repository],
+                                   change: (inout RepositoryPersonalisation) -> Void) {
+        var values = personalisations
+        for repository in repositories {
+            let id = repository.notificationID
+            var value = values[id] ?? .init()
+            change(&value)
+            if value.tags?.isEmpty == true { value.tags = nil }
+            values[id] = value == .init() ? nil : value
+        }
+        personalisations = values
+    }
+
+    public func personalisation(for repository: Repository) -> RepositoryPersonalisation {
+        personalisations[repository.notificationID] ?? .init()
+    }
+
+    public func displayName(for repository: Repository) -> String {
+        personalisation(for: repository).customName ?? repository.name
+    }
+
+    public func setPersonalisation(_ value: RepositoryPersonalisation, for repository: Repository) {
+        var value = value
+        value.name = value.customName ?? ""
+        if value.tags?.isEmpty == true { value.tags = nil }
+        personalisations[repository.notificationID] = value == .init() ? nil : value
+    }
+    public private(set) var branchIssues: [String: [String: BranchIssue]] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(branchIssues), forKey: "branchIssues") }
+    }
+
+    public func issue(for repository: Repository, branch: String) -> BranchIssue? {
+        branchIssues[repository.notificationID]?[branch]
+    }
+
+    public func associate(_ issue: BranchIssue?, with repository: Repository, branch: String) {
+        var associations = branchIssues[repository.notificationID] ?? [:]
+        associations[branch] = issue
+        branchIssues[repository.notificationID] = associations.isEmpty ? nil : associations
+    }
     public var notifications: NotificationPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(notifications), forKey: "notifications") }
     }
@@ -90,6 +238,9 @@ public final class Preferences {
     }
     public var appearance: AppearancePreferences {
         didSet { appearance.save(to: defaults) }
+    }
+    public var statusAccessibility: StatusAccessibility {
+        didSet { defaults.set(try? PropertyListEncoder().encode(statusAccessibility), forKey: "statusAccessibility") }
     }
     public var diffOptions: DiffOptions {
         didSet { defaults.set(try? PropertyListEncoder().encode(diffOptions), forKey: "inspectorDiffOptions") }
@@ -163,11 +314,33 @@ public final class Preferences {
         if value { favourites.append(RepositoryPreference(path: repository.path, identity: repository.identity)) }
     }
 
-    public func isGroupExpanded(_ id: String) -> Bool { groupExpansion[id] ?? (id != "collapsed-current") }
+    public func isGroupExpanded(_ id: String) -> Bool {
+        let saved = repositoryDisplay.remembersGroups ? groupExpansion : temporaryGroupExpansion
+        return saved[id] ?? (id != "collapsed-current")
+    }
 
-    public func setGroupExpanded(_ id: String, _ expanded: Bool) { groupExpansion[id] = expanded }
+    public func setGroupExpanded(_ id: String, _ expanded: Bool) {
+        if repositoryDisplay.remembersGroups { groupExpansion[id] = expanded }
+        else { temporaryGroupExpansion[id] = expanded }
+    }
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
+        statusAccessibility = defaults.data(forKey: "statusAccessibility")
+            .flatMap { try? PropertyListDecoder().decode(StatusAccessibility.self, from: $0) } ?? .init()
+        monitoringOverrides = defaults.data(forKey: "monitoringOverrides")
+            .flatMap { try? PropertyListDecoder().decode([String: RepositoryMonitoring].self, from: $0) } ?? [:]
+        repositoryOrganisation = defaults.data(forKey: "repositoryOrganisation")
+            .flatMap { try? PropertyListDecoder().decode(RepositoryOrganisation.self, from: $0) } ?? .init()
+        repositoryDisplay = defaults.data(forKey: "repositoryDisplay")
+            .flatMap { try? PropertyListDecoder().decode(RepositoryDisplayPreferences.self, from: $0) } ?? .init()
+        repositoryFilters = defaults.data(forKey: "repositoryFilters")
+            .flatMap { try? PropertyListDecoder().decode(RepositoriesFilter.self, from: $0) } ?? .init()
+        personalisations = defaults.data(forKey: "repositoryPersonalisation")
+            .flatMap { try? PropertyListDecoder().decode([String: RepositoryPersonalisation].self, from: $0) } ?? [:]
+        issueBranchNaming = defaults.data(forKey: "issueBranchNaming")
+            .flatMap { try? PropertyListDecoder().decode(IssueBranchNaming.self, from: $0) } ?? IssueBranchNaming()
+        branchIssues = defaults.data(forKey: "branchIssues")
+            .flatMap { try? PropertyListDecoder().decode([String: [String: BranchIssue]].self, from: $0) } ?? [:]
         self.defaults = defaults
         commitSettings = defaults.data(forKey: "commitSettings")
             .flatMap { try? PropertyListDecoder().decode(CommitSettings.self, from: $0) } ?? CommitSettings()

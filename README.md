@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.6.5 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.7.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -40,6 +40,16 @@ The expanded repository toolbar opens its GitHub dashboard directly. Use the adj
 
 The [GitHub guide](docs/GITHUB.md) covers connection, automatic refresh, issue and milestone editing, pull requests, Actions, releases, prompts and notifications.
 
+## Personalisation and organisation in 0.7.0
+
+Use **More → Personalise Repository** or the paintbrush in the Repository Inspector to change a display name, icon and accent colour. Choose an SF Symbol, import a PNG, JPEG, ICO or ICNS file, or let Lookout check common local project icon locations. The Inspector retains the original folder name and path.
+
+Use **Settings → Repositories → Manage Repositories** to define groups and Lookout tags, organise multiple selected repositories and reorder groups. A repository can be in one group and have several tags. Deleting a group moves its repositories to Ungrouped. Switch between Git Status, Custom Groups, Parent Folder, No Grouping and Monitored Folder. Sort by name, status, activity, modifications, file or commit counts, or use a custom order.
+
+The same interface supports Compact, Standard and Expanded layouts, with controls for icons, colours, branch names, tags, GitHub activity and group counts. Search matches names, paths, branches, groups, tags, recognised remotes and Git status. Combine Git status filters with a group and any or all of the selected tags.
+
+Use **Settings → Monitoring** or the Inspector to override a repository’s local fallback or Git fetch interval. Accessibility options for Git status appear in **Appearance**. **Import & Export** transfers selected preferences in a versioned JSON file with a matching preview and recovery snapshot. See the [preference transfer guide](docs/PREFERENCES.md).
+
 ## Repository statuses
 
 | Indicator | Status | Meaning |
@@ -49,13 +59,16 @@ The [GitHub guide](docs/GITHUB.md) covers connection, automatic refresh, issue a
 | ↑ | Ahead | Local commits have not been pushed to the upstream branch. |
 | ↓ | Behind | Upstream commits are not present in the local branch. |
 | ↑↓ | Diverged | Local and upstream branches contain different commits. |
-| — | No upstream | The current branch has no configured upstream, or no remote is configured. |
+| ↑ | Unpublished branch | The branch has no upstream and Lookout found no matching local remote-tracking branch. Publish Branch verifies the destination before approval. |
+| — | No upstream | The current branch has no tracking configuration. |
+| — | No remote | The repository has no configured remote available for the branch. |
+| ? | Missing upstream | The remote reported that the configured upstream branch is absent. |
 | ! | Conflict / operation in progress | A merge, rebase or other Git operation requires attention. |
 | ? | Remote status unknown | Remote checking failed or has not yet succeeded. |
 | ◷ | Remote status stale | Previously fetched information may no longer reflect the remote. |
 | ⏸ | Paused | Monitoring is disabled for this repository. |
 
-A repository can have multiple simultaneous statuses, such as uncommitted changes and unpushed commits. Statuses will use text and symbols as well as colour for accessibility. Some advanced statuses will arrive in later milestones.
+A repository can have multiple simultaneous statuses, such as uncommitted changes on an unpublished branch. Git Status grouping puts each repository in one section, with attention conditions taking precedence. Statuses use text and symbols alongside colour.
 
 ## How it works
 
@@ -406,14 +419,14 @@ Partial staging and amendment are deferred. Git publication history may be incom
 
 Make the interface adaptable to different workflows.
 
-- [ ] Custom repository names, icons and colours.
-- [ ] Custom groups and tags.
+- [x] Custom repository names, icons and colours.
+- [x] Custom groups and tags.
 - [x] Alternative menu bar icon styles and optional attention counts. Delivered in 0.2.1.
 - [x] Appearance themes with accessibility-aware backgrounds and selection. Delivered in 0.2.5.
-- [ ] Additional accessibility options for Git status colours.
-- [ ] Per-repository monitoring intervals.
-- [ ] Compact and expanded display modes.
-- [ ] Import and export preferences without exporting credentials.
+- [x] Additional accessibility options for Git status colours.
+- [x] Per-repository monitoring intervals.
+- [x] Compact and expanded display modes.
+- [x] Import and export preferences without exporting credentials.
 
 ### 0.8.0 — Repository health and insights
 

@@ -6,6 +6,7 @@ struct BranchConfirmation: View {
     let windows: BranchWindows
     let initial: BranchRequest
     let close: () -> Void
+    var issueSource: IssueBranchSource?
     @ViewState<BranchRequest> private var request = .init(.create)
     @ViewState<BranchSnapshot?> private var snapshot = nil
     @ViewState<BranchPlan?> private var plan = nil
@@ -20,7 +21,8 @@ struct BranchConfirmation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(plan?.action.rawValue ?? initial.action.rawValue, systemImage: initial.action.symbol)
+            Label(issueSource == nil ? plan?.action.rawValue ?? initial.action.rawValue : "Create Branch from Issue",
+                  systemImage: initial.action.symbol)
                 .font(.title2.bold())
             if let snapshot {
                 details(snapshot)
@@ -45,6 +47,11 @@ struct BranchConfirmation: View {
         let revision = tree.head.map { String($0.prefix(10)) } ?? "No commit"
         Text("\(repository.name)  ·  \(tree.branchLabel)  ·  \(revision)")
             .font(.headline).textSelection(.enabled)
+        if let issueSource {
+            Text("\(issueSource.issue.repository)#\(issueSource.issue.number) · \(issueSource.title)")
+                .font(.subheadline).textSelection(.enabled)
+            Text(repository.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 let changes = "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked"
@@ -77,7 +84,7 @@ struct BranchConfirmation: View {
                     problem = nil
                 }
                 Button(plan.action.rawValue, role: destructive ? .destructive : nil) {
-                    if windows.queue.confirm(plan) {
+                    if windows.queue.confirm(plan, issue: issueSource?.issue) {
                         close()
                         windows.activity()
                     } else {
@@ -88,7 +95,8 @@ struct BranchConfirmation: View {
             } else {
                 Button("Review…") { preparing = true }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(snapshot == nil || snapshot?.warning != nil || preparing || windows.queue.isBusy)
+                    .disabled(snapshot == nil || snapshot?.warning != nil || preparing || windows.queue.isBusy
+                              || (creates && (request.start.isEmpty || request.name.isEmpty)))
             }
         }
     }
@@ -99,6 +107,12 @@ struct BranchConfirmation: View {
             let rules = windows.preferences.branches.rules(repository)
             let value = try await windows.queue.intelligence.snapshot(repository, rules: rules, includeMerged: false)
             var draft = initial
+            if let issueSource {
+                let name = windows.preferences.issueBranchNaming.name(number: issueSource.issue.number,
+                    title: issueSource.title, labels: issueSource.labels)
+                if let name, await windows.queue.intelligence.isValidName(name, in: repository.path) { draft.name = name }
+                draft.start = issueSource.start(in: value, repository: repository) ?? ""
+            }
             if initial.action == .publish {
                 draft.name = value.tree.branch ?? ""
                 draft.remote = value.remotes.count == 1 ? value.remotes[0] : ""
@@ -135,11 +149,27 @@ struct BranchConfirmation: View {
         Group {
             if creates {
                 TextField("New branch name", text: $request.name)
-                if windows.preferences.branches.suggestions {
+                if let existing = data.branches.first(where: { $0.local && $0.name == request.name }) {
+                    Text("This local branch already exists. Enter a new name or review switching to it.")
+                        .foregroundStyle(.secondary)
+                    Button("Switch to Existing…") { windows.show(.review(existing.switchRequest), repository); close() }
+                        .disabled(existing.occupied)
+                } else if issueSource == nil && windows.preferences.branches.suggestions {
                     HStack {
                         ForEach(["feature/", "fix/", "hotfix/", "release/", "refactor/", "docs/"], id: \.self) { prefix in
                             Button(prefix) { request.name = prefix }.buttonStyle(.link)
                         }
+                    }
+                }
+                if issueSource != nil {
+                    if request.start.isEmpty {
+                        Text("The GitHub default branch is unavailable in this copy. Choose a starting ref or enter a commit.")
+                            .foregroundStyle(.secondary)
+                    } else if request.start.hasPrefix("refs/remotes/") {
+                        Text("Starting from a remote-tracking branch. " + repository.trackingFreshness)
+                            .foregroundStyle(.secondary)
+                    } else if request.start.hasPrefix("refs/heads/") || request.start == "HEAD" {
+                        Text("Starting from a local branch. Review its commit before continuing.").foregroundStyle(.secondary)
                     }
                 }
                 HStack {
@@ -214,7 +244,10 @@ struct BranchConfirmation: View {
                 if !base.local { Text(repository.trackingFreshness) }
                 Text("Only the local branch will be deleted. This cannot be undone in Lookout.")
             }
-            if creates { Text("Start at " + request.start + (request.switches ? " and switch immediately." : " without switching.")) }
+            if creates {
+                Text("Start at " + request.start + (request.switches ? " and switch immediately." : " without switching."))
+                if request.start.hasPrefix("refs/remotes/") { Text(repository.trackingFreshness) }
+            }
             if saves {
                 Label(request.message.isEmpty ? "Default Git stash message" : request.message, systemImage: "archivebox")
                 Text(request.includeUntracked ? "Save and remove tracked and untracked changes." : "Save and remove tracked changes only.")

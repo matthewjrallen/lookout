@@ -66,7 +66,7 @@ struct GitHubDetail: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(item.repo + " " + item.badge).font(.subheadline.bold())
+                Text(store.displayLabel(for: item.repo) + " " + item.badge).font(.subheadline.bold())
                 Spacer()
                 Text(item.phase).bold().padding(.horizontal, 10).padding(.vertical, 4)
                     .foregroundStyle(statusColour).background(statusColour.opacity(0.12), in: Capsule())
@@ -106,7 +106,26 @@ struct GitHubDetail: View {
                     Menu("Manage") { actions }.fixedSize().disabled(!writable)
                 }
             }
+            if item.section == .issues, let number = item.number {
+                issueBranches(number)
+            }
             ThemeDivider()
+        }
+    }
+
+    private func issueBranches(_ number: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Button("Create Branch from Issue…", systemImage: "arrow.triangle.branch") { store.issueBranchItem = item }
+            ForEach(IssueBranchSource.matches(item.repo, in: store.monitor.repositories), id: \.notificationID) { repository in
+                let associations = store.preferences.branchIssues[repository.notificationID] ?? [:]
+                ForEach(associations.keys.sorted().filter {
+                    associations[$0]?.repository == item.repo && associations[$0]?.number == number
+                }, id: \.self) { branch in
+                    Button("\(branch) · \(repository.name)", systemImage: "link") {
+                        store.branchAction?(.branches, repository)
+                    }.help("Local issue association in " + repository.path)
+                }
+            }
         }
     }
 

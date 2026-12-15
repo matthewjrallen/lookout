@@ -50,6 +50,7 @@ final class GitHubStore {
         didSet { if oldValue?.key != selected?.key { selectedJob = nil } }
     }
     var editor: GHMutation?
+    var issueBranchItem: GHItem?
     var prompt: GitHubPrompt?
     var drafts: [String: GHMutation] = [:]
     var query = ""
@@ -97,6 +98,14 @@ final class GitHubStore {
         repository.githubName(chosen: settings.remotes[repository.notificationID])
     }
     var names: [String] { Array(Set(repositories.compactMap(name))).sorted() }
+    func displayLabel(for name: String) -> String {
+        let matches = repositories.filter { self.name($0) == name }
+        if matches.count == 1, let repository = matches.first,
+           let customName = preferences.personalisation(for: repository).customName {
+            return customName + " · " + name
+        }
+        return name
+    }
     var scopeNames: [String] {
         if settings.scope == "Favourites" {
             let paths = Set(preferences.favourites.map(\.path))
@@ -491,6 +500,9 @@ final class GitHubStore {
             edit.base = information[repo]?.default_branch ?? ""
             edit.draft = settings.draft
             edit.title = edit.branch.split(separator: "/").last.map { String($0).replacingOccurrences(of: "-", with: " ").capitalizedFirst } ?? ""
+            if let source, let issue = preferences.issue(for: source, branch: edit.branch), let url = issue.url {
+                edit.body = "Refs " + url.absoluteString
+            }
         }
         editor = action == .issue ? drafts[repo] ?? edit : edit
     }

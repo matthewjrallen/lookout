@@ -1,13 +1,13 @@
 import Foundation
 
-public enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
+public enum AppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case system, light, dark
 
     public var id: String { rawValue }
     public var title: String { rawValue.capitalized }
 }
 
-public struct AppearancePreferences: Equatable, Sendable {
+public struct AppearancePreferences: Codable, Equatable, Sendable {
     public var family: ColourTheme = .native
     public var lightTheme: ColourTheme = .native
     public var darkTheme: ColourTheme = .native

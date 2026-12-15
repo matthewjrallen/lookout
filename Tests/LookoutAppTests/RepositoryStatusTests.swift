@@ -36,6 +36,10 @@ struct RepositoryStatusTests {
         preferences.add([fixture])
         let monitor = Monitor(preferences: preferences)
         let applications = DeveloperApplications()
+        let queue = GitOperationQueue(monitor: monitor, service: GitOperationService(git: GitClient()),
+                                      preferences: preferences, defaults: defaults)
+        let branches = BranchWindows(monitor: monitor, preferences: preferences, queue: queue,
+                                    applications: applications, handoff: {}, inspect: { _ in }, activity: {})
         let inspector = InspectorWindows(monitor: monitor, preferences: preferences, applications: applications, frameName: suite)
         monitor.start()
         defer { monitor.willSleep() }
@@ -50,7 +54,8 @@ struct RepositoryStatusTests {
         window.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             PopoverView(monitor: monitor, updates: Updates(preferences: preferences), preferences: preferences,
                         applications: applications, keyboard: keyboard, dismiss: {}, addFolder: {},
-                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { keyboardSelection = $0.name })
+                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { keyboardSelection = $0.name },
+                        branches: branches)
         })
         defer { window.close() }
         let inspectorWindow = inspector.present(initial)
@@ -88,6 +93,53 @@ struct RepositoryStatusTests {
         try FileManager.default.removeItem(at: repo.appendingPathComponent("new.txt"))
         _ = try await waitFor { monitor.summary.attention == 1 ? true : nil }
         _ = try await waitForText(in: popoverView) { $0.contains("Clean and synchronised") && !$0.contains("6 files changed") }
+
+        let remote = fixture.appendingPathComponent("origin.git")
+        try git(fixture, "init", "--bare", remote.path)
+        try git(repo, "remote", "add", "origin", remote.path)
+        try git(repo, "switch", "-c", "fix/local-work")
+        _ = try await waitForText(in: popoverView) { $0.contains("Unpublished Branches") && $0.contains("Unpublished branch") }
+        try LookoutNativeCapture.write(window, named: "unpublished-branch", version: "0.7.0")
+
+        let current = try #require(monitor.repositories.first { $0.id == initial.id })
+        let issue = try #require(BranchIssue(repository: "studio/atlas", number: 29))
+        let review = branches.show(.issue(.init(issue: issue, title: "Organise local projects",
+                                               labels: ["enhancement"], defaultBranch: "main")), current)
+        defer { if review.isVisible { review.close() } }
+        let reviewView = try #require(review.contentView)
+        _ = try await waitForText(in: reviewView) {
+            $0.contains("Create Branch from Issue") && $0.contains("feature/29-organise-local-projects")
+                && $0.contains("refs/heads/main")
+        }
+        try LookoutNativeCapture.write(review, named: "create-branch-from-issue", version: "0.7.0")
+        review.close()
+        window.makeKeyAndOrderFront(nil)
+        let group = RepositoryGroupDefinition(name: "Client Projects")
+        let tag = RepositoryTag(name: "Swift")
+        #expect(preferences.saveGroup(group))
+        #expect(preferences.saveTag(tag))
+        var appearance = RepositoryPersonalisation()
+        appearance.name = "Field Notes"
+        appearance.icon = .symbol("book")
+        appearance.colour = "28948F"
+        appearance.group = group.id
+        appearance.tags = [tag.id]
+        preferences.setPersonalisation(appearance, for: current)
+        preferences.repositoryGrouping = .custom
+        for mode in RepositoryDisplayMode.allCases {
+            preferences.repositoryDisplay.mode = mode
+            try await Task.sleep(for: .milliseconds(150))
+            _ = try await waitForText(in: popoverView) {
+                $0.contains("Field Notes") && $0.contains("Client Projects") && (mode != .expanded || $0.contains("Swift"))
+            }
+            try LookoutNativeCapture.write(window, named: mode.rawValue.lowercased(), version: "0.7.0")
+        }
+        inspector.personalise(current)
+        let editor = try #require(inspectorWindow.attachedSheet)
+        let editorView = try #require(editor.contentView)
+        _ = try await waitForText(in: editorView) { $0.contains("Personalise Repository") && $0.contains("Field Notes") }
+        try LookoutNativeCapture.write(editor, named: "personalise", version: "0.7.0")
+        inspectorWindow.endSheet(editor)
     }
 
     private func git(_ directory: URL, _ arguments: String...) throws {

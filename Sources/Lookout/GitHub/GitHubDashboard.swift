@@ -97,6 +97,7 @@ struct GitHubDashboard: View {
             GitHubEditor(store: store, change: change).id(change.id).interactiveDismissDisabled()
         }
         .sheet(item: $store.prompt) { prompt in GitHubPromptEditor(store: store, context: prompt) }
+        .sheet(item: $store.issueBranchItem) { item in IssueBranchChooser(store: store, item: item) }
         .sheet(isPresented: $configuringPrompt) {
             IssuePromptSheet(store: store, repositories: Set(store.scopeNames), currentFilter: options,
                              currentStatus: filter, currentSearch: store.query, currentSelection: store.checked,
@@ -172,7 +173,7 @@ struct GitHubDashboard: View {
                     Text("Favourites").tag("Favourites")
                     Text("My activity").tag("Mine")
                     Divider()
-                    ForEach(store.names, id: \.self) { Text($0).tag(GitHubID.digest($0)) }
+                    ForEach(store.names, id: \.self) { Text(store.displayLabel(for: $0)).tag(GitHubID.digest($0)) }
                 }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 240)
                 if section != .overview {
                     Picker("Filter", selection: Binding(get: { filter }, set: { store.settings.filters[section.rawValue] = $0 })) {
@@ -323,6 +324,11 @@ struct GitHubDashboard: View {
                 .padding(.vertical, 7).contentShape(Rectangle()).tag(item.key)
                 .modifier(InspectorRowBackground(selected: store.selected?.key == item.key))
                 .accessibilityHint("Select to open details")
+                .contextMenu {
+                    if item.section == .issues, item.number != nil {
+                        Button("Create Branch from Issue…") { store.issueBranchItem = item }
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .overlay(alignment: .topLeading) {

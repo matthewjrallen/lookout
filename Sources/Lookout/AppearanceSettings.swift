@@ -21,6 +21,15 @@ struct AppearanceSettings: View {
             VStack(alignment: .leading, spacing: 18) {
                 application
                 ThemeDivider()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Git Status Accessibility").font(.headline).accessibilityAddTraits(.isHeader)
+                    Picker("Status colours", selection: $preferences.statusAccessibility.palette) {
+                        ForEach(StatusAccessibility.Palette.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Toggle("Use full status labels", isOn: $preferences.statusAccessibility.expandedLabels)
+                    Toggle("Emphasise status symbols", isOn: $preferences.statusAccessibility.prominentSymbols)
+                }
+                ThemeDivider()
                 gallery
                 Divider()
                 Button("Restore Appearance Defaults") { preferences.appearance = AppearancePreferences() }
@@ -42,6 +51,8 @@ struct AppearanceSettings: View {
 
             Toggle("Gradient backgrounds", isOn: $preferences.appearance.gradientBackgrounds)
                 .help("Increase Contrast and Reduce Transparency also suppress gradients.")
+            Toggle("Show repository icons", isOn: $preferences.repositoryDisplay.showsIcons)
+            Toggle("Show repository colours", isOn: $preferences.repositoryDisplay.showsColours)
             Toggle("Use different themes for Light and Dark appearance", isOn: Binding(
                 get: { preferences.appearance.usesSeparateThemes },
                 set: { value in

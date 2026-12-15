@@ -10,6 +10,8 @@ Overlapping roots share canonical working-tree paths. Readable scans remove dele
 
 Lookout retains the existing UserDefaults keys for folders, membership, refresh intervals, menu bar count and Sparkle preferences. It adds keys for directory rules, paused and excluded working trees, and the filesystem event toggle. Only paused repositories persist a cached Git status. Launch at Login reads the system’s registration state through `SMAppService.mainApp`.
 
+Repository customisations and monitoring overrides use the same opaque working-tree identity as notification routing. A UUID identifies each group and Lookout tag. A working tree stores one optional group UUID and a set of tag UUIDs. Groups keep their persisted order, and synthetic section identifiers keep expansion independent of repository row identity. A profile from 0.6.5 defaults to Standard rows, its existing grouping choice and inherited monitoring intervals. Content-addressed PNG files live in Application Support. Automatic icon discovery uses a bounded cache with local resources.
+
 ## Local monitoring
 
 The accessory application starts monitoring independently of the popover. One native FSEvents stream watches monitored roots and any Git metadata directories outside them. File events route to working-tree paths. Index, HEAD, configuration, local and remote-tracking refs, and packed refs route via the per-worktree and common metadata directories. Changes to Lookout’s private refs, Git objects and lock files are ignored. Directory and Git marker changes reconcile intersecting roots. Dropped events schedule reconciliation and local checks.
@@ -24,9 +26,13 @@ Git runs with noninteractive credential handling and normal Git transport, certi
 
 Sleep cancels scheduled work and the event stream. Wake starts one discovery and local reconciliation, and schedules remote work eight seconds later. Fallback scans also recover from missed filesystem or volume notifications.
 
+Per-working-tree local and remote deadlines use the last observed sample or attempt and the effective interval. One scheduler chooses the nearest deadline across repositories and discovery. Due repositories use the existing worker limits and shared remote-observation batches. Manual refresh, filesystem events and wake continue to trigger reconciliation. Appearance and organisation changes leave scheduling preferences unchanged.
+
 ## Developer workflow
 
 The list builds a projection of monitored repositories. Search and status filters use observed metadata and do not call Git. Grouping chooses the most specific discovered root, and favourites are keyed by the same per-working-tree identity as pause and exclusion records. The list does not change the monitor’s attention count. Sort order, grouping, collapsed groups, synchronised visibility, favourites and search focus use the existing UserDefaults domain.
+
+With no configured upstream, local checks distinguish repositories with no remote and check exact known remote-tracking branch names. An unpublished label describes that local evidence. An exact fetch diagnostic confirming a missing remote ref is distinct from a missing local ref or a transport failure. Uncommitted work and unresolved operations take precedence in Git Status grouping. Collapsed custom groups retain rows with attention conditions and check failures.
 
 The popover keeps one expanded repository by working-tree ID. The summary has separate controls for expansion and branch selection beside the Inspector and Git buttons. A flat list keeps row identity during group moves, so the branch and status can update in place while the toolbar is open. Hiding the repository clears expansion. A fresh presentation clears it before AppKit requests keyboard focus. The toolbar uses cached repository data and shares clipboard, remote link and developer tool actions with the existing menus.
 
@@ -139,3 +145,9 @@ The Changes section uses the Inspector’s existing NUL-delimited status, litera
 The shared operation queue serialises confirmed index and commit changes with other Git writes. Under the common-directory lease, Lookout rechecks the worktree layout, identity, branch, HEAD, operation markers and index. It takes Git’s per-worktree index lock, copies the index to a private directory and runs native Git with that reviewed index. Stage and unstage compare the resulting entries against the approved path set before replacing the real index. Commit hooks inherit the reviewed index and use Git’s normal hook and signing configuration. Lookout reconciles the index and compares the resulting commit’s parent and staged delta. A hook-induced tree change stops Commit & Push and appears as a partial result. A failed or interrupted reconciliation can leave a private index copy in the Git directory for recovery. An abrupt application exit can leave Git’s index lock in place until inspected.
 
 Commit & Push uses the existing single-branch push review. It checks the effective push endpoint and advertised remote commit again after the local commit. It requires approval of the refreshed outgoing range and uses the normal non-force push. A different destination or remote tip stops the combined workflow. The local commit remains available for a fresh push or explicit branch publication.
+
+Issue-based creation uses the same reviewed branch plan and common Git directory lease. A successful creation callback records the issue identity even when a separate switch subsequently fails. Issue associations use the working-tree identity and full local branch name.
+
+## Preference transfer
+
+The preference archive uses typed JSON fields. Matching uses working-tree, path and sanitised remote signals. The preview requires a user mapping when the evidence is ambiguous. Decoding, file I/O and raster validation run off the main actor. Lookout saves a local snapshot before applying validated data to the normal preference services. See [Preference transfer](PREFERENCES.md) for the format and exclusions.

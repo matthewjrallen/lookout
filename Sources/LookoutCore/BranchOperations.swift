@@ -38,10 +38,7 @@ public struct BranchPlan: Equatable, Sendable {
 
 extension GitOperationService {
     private func checkName(_ name: String, in path: String, using reader: BranchIntelligence) async throws {
-        guard !name.isEmpty, !name.hasPrefix("-"), name != "HEAD", name != "@", !name.contains("\0"),
-              !name.contains("@{"), name.utf8.count <= 1024,
-              let checked = try? await reader.read(path, ["check-ref-format", "--branch", name]),
-              checked == Data((name + "\n").utf8) else { throw BranchProblem("Enter a valid Git branch name.") }
+        guard await reader.isValidName(name, in: path) else { throw BranchProblem("Enter a valid Git branch name.") }
     }
 
     // A successful, exact ls-remote query is distinct from a missing tracking ref.

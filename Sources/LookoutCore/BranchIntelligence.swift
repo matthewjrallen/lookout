@@ -106,6 +106,13 @@ public struct BranchIntelligence: Sendable {
     private let cache = ComparisonCache()
     public init(git: GitClient) { self.git = git }
 
+    public func isValidName(_ name: String, in path: String = NSTemporaryDirectory()) async -> Bool {
+        guard !name.isEmpty, !name.hasPrefix("-"), name != "HEAD", name != "@", !name.contains("\0"),
+              !name.contains("@{"), name.utf8.count <= 1024,
+              let checked = try? await read(path, ["check-ref-format", "--branch", name]) else { return false }
+        return checked == Data((name + "\n").utf8)
+    }
+
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).description }
     static func hash(_ value: String) -> Bool {
         [40, 64].contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }

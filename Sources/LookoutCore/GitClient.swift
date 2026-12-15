@@ -107,6 +107,7 @@ public struct GitClient: IndependentRemoteChecking {
         var tree = Porcelain.parse(status.output)
         if let layout = result.layout { tree.operationWarning = GitOperationService(git: self).conflictingState(layout) }
         result.tree = tree
+        result.hasMatchingRemoteBranch = nil
         result.localCheckedAt = Date()
         result.localIssue = nil
         let path = result.path
@@ -130,14 +131,27 @@ public struct GitClient: IndependentRemoteChecking {
         result.localStatusFingerprint = fingerprint
         if repository.tree != nil, let previous = repository.localStatusFingerprint, previous != fingerprint {
             result.lastActivity = result.localCheckedAt
+            if repository.tree?.branch == tree.branch, !tree.isClean || repository.tree?.isClean == false {
+                result.lastModification = result.localCheckedAt
+            }
         } else if repository.tree == nil, !tree.isClean {
             result.lastActivity = result.localCheckedAt
+            result.lastModification = result.localCheckedAt
         }
         if repository.tree?.head != tree.head || (tree.head != nil && result.lastCommit == nil) {
             result.lastCommit = tree.head == nil ? nil : await commitDate(executable, path)
         }
         switch await resolveUpstream(executable, path, tree, settings: settings, config: config) {
         case .failure(let issue):
+            if issue == .noUpstream, let branch = tree.branch, let links = result.developmentRemotes, !links.isEmpty {
+                let refs = Set(links.map { "refs/remotes/\($0.name)/\(branch)" })
+                let tracked = await run(executable, path, ["for-each-ref", "--format=%(refname)", "--"] + refs.sorted())
+                if tracked.code == 0 {
+                    result.hasMatchingRemoteBranch = tracked.output.split(separator: 10).contains {
+                        refs.contains(String(decoding: $0, as: UTF8.self))
+                    }
+                }
+            }
             if issue.isConfiguration {
                 result.remote = RemoteStatus(issue: issue)
             } else {
@@ -391,7 +405,7 @@ public struct GitClient: IndependentRemoteChecking {
             "returned error: 403"].contains(where: message.contains) {
             return .authentication
         }
-        if message.contains("couldn't find remote ref") { return .upstreamUnavailable }
+        if message.contains("couldn't find remote ref") { return .upstreamMissing }
         if ["could not resolve", "name or service not known", "temporary failure in name resolution"].contains(where: message.contains) {
             return .dns
         }

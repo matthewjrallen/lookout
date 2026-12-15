@@ -27,6 +27,7 @@ struct PopoverView: View {
     var showNotificationHistory: () -> Void = {}
     var showSummary: () -> Void = {}
     var branches: BranchWindows? = nil
+    var personalise: ((Repository) -> Void)? = nil
 
     @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
@@ -65,9 +66,11 @@ struct PopoverView: View {
         let list = RepositoryList(
             repositories: monitor.repositories, folders: monitor.folders, favourites: preferences.favourites,
             query: interaction.query, filter: interaction.filter, sort: preferences.repositorySort, grouping: preferences.repositoryGrouping,
-            visibility: interaction.revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites
+            visibility: interaction.revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites,
+            personalisations: preferences.personalisations, organisation: preferences.repositoryOrganisation,
+            filters: preferences.repositoryFilters, display: preferences.repositoryDisplay
         )
-        let visible = list.groups.filter { preferences.isGroupExpanded($0.id) }.flatMap(\.repositories)
+        let visible = list.groups.flatMap(visibleRepositories)
         return VStack(spacing: 0) {
             header.padding(.horizontal, 17).padding(.vertical, 14)
             ThemeDivider()
@@ -127,6 +130,8 @@ struct PopoverView: View {
             if !visible.contains(where: { $0.id == interaction.focusedRepository }) { interaction.focusedRepository = visible.first?.id }
             if !visible.contains(where: { $0.id == interaction.expandedRepository }) { interaction.expandedRepository = nil }
         }
+        .onChange(of: interaction.filter) { preferences.repositoryFilters.status = interaction.filter }
+        .onChange(of: preferences.repositoryFilters.status) { interaction.filter = preferences.repositoryFilters.status }
     }
 
     private var popoverCornerRadius: CGFloat {
@@ -246,18 +251,26 @@ struct PopoverView: View {
                 .frame(maxWidth: standalone ? 260 : nil)
                 .background(palette.isNative || interaction.filter == .all ? .clear : palette.selectedRow,
                             in: RoundedRectangle(cornerRadius: 5))
-                if interaction.filter != .all {
-                    Button("Reset Filter") { interaction.filter = .all }.buttonStyle(.link)
+                if preferences.repositoryFilters.isActive || interaction.filter != .all {
+                    Button("Reset Filter", systemImage: "xmark.circle") { clearFilters() }
+                        .labelStyle(.iconOnly).help("Reset Filters")
                 }
                 Spacer()
+                organisationFilters
                 Menu {
                     Picker("Sort", selection: Binding(get: { preferences.repositorySort }, set: { preferences.repositorySort = $0 })) {
                         ForEach(RepositorySort.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    Toggle("Reverse Sort Order", isOn: Binding(get: { preferences.repositoryDisplay.reversesSort },
+                                                               set: { preferences.repositoryDisplay.reversesSort = $0 }))
                     Divider()
                     Picker("Group", selection: Binding(get: { preferences.repositoryGrouping },
                                                        set: { preferences.repositoryGrouping = $0 })) {
-                        ForEach(RepositoryGrouping.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(RepositoryGrouping.allCases) { Text($0.title).tag($0) }
+                    }
+                    Picker("Display", selection: Binding(get: { preferences.repositoryDisplay.mode },
+                                                         set: { preferences.repositoryDisplay.mode = $0 })) {
+                        ForEach(RepositoryDisplayMode.allCases) { Text($0.rawValue).tag($0) }
                     }
                 } label: {
                     Label("Sort and Group", systemImage: "arrow.up.arrow.down").labelStyle(.iconOnly)
@@ -270,22 +283,73 @@ struct PopoverView: View {
         }
     }
 
+    private var organisationFilters: some View {
+        Menu {
+            Picker("Custom Group", selection: Binding(get: { preferences.repositoryFilters.group },
+                                                     set: { preferences.repositoryFilters.group = $0 })) {
+                Text("All Groups").tag(UUID?.none)
+                ForEach(preferences.repositoryOrganisation.groups) { Text($0.name).tag(Optional($0.id)) }
+            }
+            Menu("Additional Git Status") {
+                ForEach(RepositoryFilter.allCases.filter { $0 != .all }) { option in
+                    Toggle(option.rawValue, isOn: Binding(
+                        get: { preferences.repositoryFilters.additionalStatuses.contains(option) },
+                        set: { active in
+                            if active { preferences.repositoryFilters.additionalStatuses.insert(option) }
+                            else { preferences.repositoryFilters.additionalStatuses.remove(option) }
+                        }))
+                }
+            }
+            if !preferences.repositoryOrganisation.tags.isEmpty {
+                Toggle("Match All Selected Tags", isOn: Binding(get: { preferences.repositoryFilters.matchesAllTags },
+                                                               set: { preferences.repositoryFilters.matchesAllTags = $0 }))
+                ForEach(preferences.repositoryOrganisation.tags) { tag in
+                    Toggle(tag.name, isOn: Binding(get: { preferences.repositoryFilters.tags.contains(tag.id) },
+                                                   set: { active in
+                        if active { preferences.repositoryFilters.tags.insert(tag.id) }
+                        else { preferences.repositoryFilters.tags.remove(tag.id) }
+                    }))
+                }
+            }
+        } label: {
+            Label("Group, Status and Tag Filters", systemImage: "line.3.horizontal.decrease.circle").labelStyle(.iconOnly)
+        }.menuStyle(.borderlessButton).fixedSize().help("Group, Status and Tag Filters")
+    }
+
+    private func clearFilters() {
+        interaction.filter = .all
+        preferences.repositoryFilters = .init()
+    }
+
+    private func visibleRepositories(_ group: RepositoryList.Group) -> [Repository] {
+        if group.id == "all" || preferences.isGroupExpanded(group.id) { return group.repositories }
+        if group.id.hasPrefix("custom:") || group.id == "ungrouped" {
+            return group.repositories.filter {
+                $0.needsAttention || $0.isUnavailable || $0.localIssue != nil || $0.remote.issue?.isConfiguration == false
+            }
+        }
+        return []
+    }
+
     private func repositoryList(_ list: RepositoryList) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if list.groups.isEmpty {
                 Text(list.hiddenCount > 0 ? "All matching repositories are up to date." : "No repositories match.")
                     .foregroundStyle(palette.secondaryText).padding(.vertical, 8)
-                if list.matchingCount == 0 && (!interaction.query.isEmpty || interaction.filter != .all) {
-                    Button("Clear Search and Filters") { interaction.query = ""; interaction.filter = .all }.buttonStyle(.link)
+                if list.matchingCount == 0 && (!interaction.query.isEmpty || interaction.filter != .all || preferences.repositoryFilters.isActive) {
+                    Button("Clear Search and Filters") { interaction.query = ""; clearFilters() }.buttonStyle(.link)
                 }
             } else {
                 // Keep each row in the same ForEach when its status moves it to another group.
                 let entries = list.groups.flatMap { group in
-                    [.group(group)] + (preferences.isGroupExpanded(group.id) ? group.repositories.map(ListEntry.repository) : [])
+                    (group.id == "all" ? [] : [.group(group)]) + visibleRepositories(group).map(ListEntry.repository)
                 }
-                let rows = entries.count - list.groups.count
+                let headers = preferences.repositoryGrouping == .none ? 0 : list.groups.count
+                let rows = entries.count - headers
                 let toolbarHeight = interaction.expandedRepository == nil ? 0 : 50
-                let height = min(CGFloat(370), CGFloat(rows * 74 + list.groups.count * 31 + 8 + toolbarHeight))
+                let mode = preferences.repositoryDisplay.mode
+                let rowHeight = mode == .compact ? 53 : mode == .standard ? 75 : 145
+                let height = min(CGFloat(370), CGFloat(rows * rowHeight + headers * 31 + 8 + toolbarHeight))
                 ScrollViewReader { scroll in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
@@ -335,11 +399,17 @@ struct PopoverView: View {
             HStack(spacing: 5) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .frame(width: 12).accessibilityHidden(true)
+                if let definition = group.definition {
+                    Image(systemName: definition.symbol)
+                        .foregroundStyle(Color(repositoryHex: definition.colour) ?? palette.secondaryAccent)
+                        .accessibilityHidden(true)
+                }
                 Text(group.name).foregroundStyle(palette.isNative ? palette.secondaryText : palette.secondaryAccent)
                 Spacer()
-                Text("\(group.repositories.count)")
-                    .accessibilityLabel("\(group.repositories.count) repositories")
-                if group.attention > 0 {
+                if preferences.repositoryDisplay.showsGroupCounts {
+                    Text("\(group.count)").accessibilityLabel("\(group.count) repositories")
+                }
+                if group.attention > 0 && preferences.repositoryDisplay.showsGroupAttention {
                     Text("· \(group.attention) need attention")
                 }
             }
@@ -354,11 +424,14 @@ struct PopoverView: View {
 
     private func row(_ repository: Repository, favourite: Bool) -> some View {
         let expanded = interaction.expandedRepository == repository.id
+        let display = preferences.repositoryDisplay
+        let appearance = preferences.personalisation(for: repository)
+        let showsDetails = expanded || display.mode == .expanded
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
                 RepositoryRow(repository: repository, favourite: favourite, expanded: expanded,
                               branches: preferences.branches.selectors ? branches : nil,
-                              counts: preferences.branches.showCounts) {
+                              counts: preferences.branches.showCounts, appearance: appearance, display: display) {
                     interaction.focusedRepository = repository.id
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                         interaction.expandedRepository = expanded ? nil : repository.id
@@ -373,7 +446,7 @@ struct PopoverView: View {
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .help("Inspect Repository (⌘I)")
-                .accessibilityLabel("Inspect \(repository.name)")
+                .accessibilityLabel("Inspect \(preferences.displayName(for: repository))")
                 if let branches, repository.offersPublish, preferences.gitOperations.showsContextualActions {
                     Button { branches.show(.review(.init(.publish)), repository) } label: {
                         Image(systemName: "arrow.up.circle").foregroundStyle(palette.git(.outgoing))
@@ -389,10 +462,14 @@ struct PopoverView: View {
                 }
             }
             .padding(.trailing, 6)
-            if let github, github.user != nil, expanded || github.settings.collapsed {
+            if display.showsGitHub, let github, github.user != nil,
+               showsDetails || (display.mode == .standard && github.settings.collapsed) {
                 GitHubIndicators(store: github, repository: repository)
             }
-            if expanded {
+            if display.showsTags, showsDetails, let tags = appearance.tags, !tags.isEmpty {
+                repositoryTags(tags)
+            }
+            if expanded || (display.mode == .expanded && display.keepsExpandedActions) {
                 ThemeDivider().padding(.horizontal, 10)
                 repositoryToolbar(repository, favourite: favourite)
                     .transition(.opacity)
@@ -401,6 +478,18 @@ struct PopoverView: View {
         .modifier(ThemeRowBackground(selected: interaction.focusedRepository == repository.id,
                                      base: palette.isNative ? Color.secondary.opacity(0.075) : palette.card))
         .contextMenu { repositoryActions(repository, favourite: favourite, contextMenu: true) }
+    }
+
+    private func repositoryTags(_ ids: Set<UUID>) -> some View {
+        let tags = preferences.repositoryOrganisation.tags.filter { ids.contains($0.id) }
+        return HStack(spacing: 4) {
+            ForEach(tags.prefix(4)) { tag in
+                Text(tag.name).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background((Color(repositoryHex: tag.colour) ?? palette.secondaryAccent).opacity(0.22), in: Capsule())
+            }
+            if tags.count > 4 { Text("+\(tags.count - 4)").accessibilityLabel("\(tags.count - 4) more tags") }
+            Spacer(minLength: 0)
+        }.font(.caption2).padding(.horizontal, 10).padding(.bottom, 6)
     }
 
     private func contextualAction(_ action: GitAction, repository: Repository, busy: Bool) -> some View {
@@ -545,6 +634,9 @@ struct PopoverView: View {
         Divider()
         clipboardActions(repository)
         Divider()
+        if let personalise {
+            Button("Personalise Repository…", systemImage: "paintbrush") { personalise(repository) }
+        }
         Button("Refresh Repository") { monitor.refresh(repository) }
             .disabled(repository.isPaused || !canOpen(repository))
         Button(favourite ? "Unpin Repository" : "Pin Repository") { preferences.setFavourite(repository, !favourite) }
@@ -735,19 +827,21 @@ private struct RepositoryRow: View {
     let expanded: Bool
     let branches: BranchWindows?
     let counts: Bool
+    let appearance: RepositoryPersonalisation
+    let display: RepositoryDisplayPreferences
     let toggle: () -> Void
     @ViewState<Bool> private var selecting = false
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: display.mode == .compact ? 2 : 5) {
             titleLine
             Button(action: toggle) { status.contentShape(Rectangle()) }
                 .buttonStyle(.borderless)
                 .accessibilityHint("Toggle repository actions")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, display.mode == .compact ? 4 : 8)
         .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: toggle) }
         .help(tooltip)
     }
@@ -761,13 +855,19 @@ private struct RepositoryRow: View {
                          detail: "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked")
                 }
                 if let counts = repository.remote.divergence {
-                    if counts.ahead > 0 { mark("\(counts.ahead) to push", "arrow.up", palette.git(.outgoing)) }
-                    if counts.behind > 0 { mark("\(counts.behind) to pull", "arrow.down", palette.git(.incoming)) }
+                    if counts.ahead > 0 {
+                        mark(palette.status.expandedLabels ? "\(counts.ahead) outgoing" : "\(counts.ahead) to push",
+                             "arrow.up", palette.git(.outgoing))
+                    }
+                    if counts.behind > 0 {
+                        mark(palette.status.expandedLabels ? "\(counts.behind) incoming" : "\(counts.behind) to pull",
+                             "arrow.down", palette.git(.incoming))
+                    }
                     if counts.isDiverged { mark("Diverged", "arrow.triangle.branch", .secondary) }
                 }
                 if repository.isSynchronized { mark("Clean and synchronised", "checkmark.circle.fill", palette.git(.clean)) }
             }
-            if let tree = repository.tree, !tree.isClean {
+            if display.mode != .compact, let tree = repository.tree, !tree.isClean {
                 Text("\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -785,9 +885,12 @@ private struct RepositoryRow: View {
             } else if let issue = repository.localIssue {
                 mark(issue.label, "exclamationmark.circle", issue == .folderUnavailable ? palette.git(.unknown) : palette.git(.conflict))
             }
-            if let issue = repository.remote.issue {
-                let detail = repository.remote.isStale ? "\(issue.label) · stale" : issue.label
-                mark(detail, "cloud.slash", .secondary)
+            if let label = repository.remoteStatusLabel {
+                let detail = repository.remote.isStale ? "\(label) · stale" : label
+                mark(detail, repository.hasUnpublishedBranch ? "arrow.up.circle" : "cloud.slash", .secondary,
+                     detail: repository.hasUnpublishedBranch
+                        ? "No upstream or matching local remote-tracking branch. Publish Branch checks the destination."
+                        : nil)
             } else if !repository.isPaused && !repository.isUnavailable
                         && (repository.remote.divergence == nil || repository.remote.needsRemoteCheck) && repository.localIssue == nil {
                 mark("Remote status unknown", "cloud", .secondary)
@@ -799,6 +902,11 @@ private struct RepositoryRow: View {
 
     private var titleLine: some View {
         HStack(spacing: 7) {
+            if display.showsIcons {
+                RepositoryIdentityIcon(path: repository.path, appearance: appearance,
+                                       size: display.mode == .compact ? 17 : display.mode == .expanded ? 31 : 24,
+                                       showsColour: display.showsColours)
+            }
             if favourite {
                 typeIndicator("Favourite", icon: "pin.fill", colour: palette.isNative ? palette.secondaryText : palette.accent)
             }
@@ -811,7 +919,7 @@ private struct RepositoryRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.caption2.bold()).accessibilityHidden(true)
-                    Text(repository.name)
+                    Text(appearance.customName ?? repository.name)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1).truncationMode(.tail)
                 }
@@ -820,7 +928,7 @@ private struct RepositoryRow: View {
             .buttonStyle(.borderless)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint("Toggle repository actions")
-            if repository.tree != nil {
+            if display.showsBranches, repository.tree != nil {
                 Button {
                     if branches != nil { selecting.toggle() } else { toggle() }
                 } label: {
@@ -874,7 +982,8 @@ private struct RepositoryRow: View {
         Label {
             Text(title).lineLimit(1).foregroundStyle(palette.primaryText)
         } icon: {
-            Image(systemName: icon).foregroundStyle(color)
+            Image(systemName: icon).symbolVariant(palette.status.prominentSymbols ? .fill : .none)
+                .fontWeight(palette.status.prominentSymbols ? .heavy : .regular).foregroundStyle(color)
         }
         .font(.caption)
         .help(detail ?? title)

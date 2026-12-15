@@ -73,6 +73,9 @@ struct InspectorDetailsView: View {
                 }
                 group("Branch") {
                     value("Branch Name", repository.tree?.branch)
+                    if let branch = repository.tree?.branch, let issue = preferences.issue(for: repository, branch: branch) {
+                        LocalIssueLink(issue: issue)
+                    }
                     value("HEAD", repository.tree?.head, monospaced: true)
                     value("Detached HEAD", repository.tree.map { $0.branch == nil ? "Yes" : "No" })
                     value("Upstream Branch", repository.upstreamLabel)
@@ -88,6 +91,7 @@ struct InspectorDetailsView: View {
                     value("Last Remote Check Attempt", formatted(repository.remote.attemptedAt))
                 }
                 group("Monitoring") {
+                    RepositoryMonitoringView(monitor: monitor, preferences: preferences, repository: repository)
                     value("Monitoring", repository.isPaused ? "Paused" : available ? "Active" : "Unavailable")
                     value("Local Interval", duration(preferences.intervals.local))
                     value("Remote Interval", duration(preferences.intervals.remote))
@@ -190,6 +194,7 @@ struct InspectorDetailsView: View {
         case .detached: next = "History follows this commit. Branch comparison requires a checked-out tracking branch."
         case .unborn: next = "History and branch comparison become available after the first commit."
         case .upstreamUnavailable: next = "Check whether the configured branch still exists and whether its history is available locally."
+        case .upstreamMissing: next = "Check the remote, then choose a new upstream or publish a branch if appropriate."
         case .dns: next = "Check the remote hostname, DNS and any required VPN or proxy."
         case .ssh: next = "Check the SSH host, host key and SSH configuration."
         case .network: next = "Check the connection, VPN or proxy and whether the server is reachable."

@@ -42,6 +42,16 @@ Use **New → Create Issue**. Choose the repository, enter a title, write Markdo
 
 Milestones show due dates, progress and associated issues and pull requests. Edit a milestone or confirm a state change using **Manage**. Edit the issue to add or remove its milestone. Completion does not close a milestone automatically.
 
+### Create a branch from an issue
+
+Choose **Create Branch from Issue…** in the issue detail or its context menu. Select the monitored working directory if more than one clone or linked worktree has a matching GitHub remote. Review the issue, path, editable branch name and starting ref. A cached GitHub default branch can suggest a local or remote-tracking ref where available. The review displays the commit and explains remote-tracking freshness. You can explicitly choose HEAD, another ref or an unambiguous commit.
+
+The branch stays local. **Switch immediately** is optional. A dirty switch uses the existing reviewed Stash and Switch workflow. Choose **Switch to Existing…** or enter a different name if a local branch already uses the suggestion.
+
+Set the template in **Settings → GitHub → Branches from issues**. The default is `{prefix}/{number}-{slug}`. Bug, enhancement, feature, documentation, maintenance and refactoring labels suggest `fix`, `feature`, `docs`, `chore` and `refactor` prefixes. Set the fallback prefix for other issues. Lookout checks the preview and each reviewed branch name with Git.
+
+Lookout records the association locally after it verifies creation. It appears in the issue detail, Inspector, Branch Manager and Commit Changes. **Insert Issue Reference** adds a non-closing `Refs` reference to the commit description. Pull request composition can start with an editable issue URL. Publish Branch and pull request submission remain separate approvals. An externally deleted or renamed branch can leave an obsolete local association until the original name is reused or a matching Lookout deletion clears it.
+
 ## Pull requests
 
 Use **New**, the Branch Manager, Inspector or repository menu. Choose a published upstream and a monitored destination, then check the actual default base and proposed title. For a fork, associate the local clone with the parent in the Inspector and retain its fork upstream. If publication is needed, review **Publish Branch** separately. Creation checks for a matching open head and base. A matching pull request opens instead of creating another. Assignment and reviewer requests can succeed or fail separately after creation.

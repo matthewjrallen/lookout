@@ -13,6 +13,7 @@ struct MenuBarPresentation: Equatable {
     let icon: MenuBarIcon
     let count: Int
     let showsCount: Bool
+    var statusPalette: StatusAccessibility.Palette = .standard
 
     var badge: String? {
         guard showsCount && count > 0 else { return nil }
@@ -66,8 +67,22 @@ final class MenuBarArtwork: NSView {
         let diameter = MenuBarPresentation.badgeDiameter
         let badgeFrame = NSRect(x: start + MenuBarPresentation.badgeOrigin, y: centre - 10,
                                 width: presentation.badgeWidth, height: diameter)
-        NSColor(srgbRed: 0.73, green: 0.09, blue: 0.19, alpha: 1).setFill()
-        NSBezierPath(roundedRect: badgeFrame, xRadius: diameter / 2, yRadius: diameter / 2).fill()
+        let accessible = presentation.statusPalette != .standard
+        let fill: NSColor = switch presentation.statusPalette {
+        case .standard: NSColor(srgbRed: 0.73, green: 0.09, blue: 0.19, alpha: 1)
+        case .contrast: .black
+        case .redGreen: NSColor(srgbRed: 0.49, green: 0.24, blue: 0.04, alpha: 1)
+        case .blueYellow: NSColor(srgbRed: 0.39, green: 0.12, blue: 0.34, alpha: 1)
+        }
+        fill.setFill()
+        let radius = accessible ? diameter / 3 : diameter / 2
+        let outline = NSBezierPath(roundedRect: badgeFrame, xRadius: radius, yRadius: radius)
+        outline.fill()
+        if accessible {
+            NSColor.white.setStroke()
+            outline.lineWidth = 0.75
+            outline.stroke()
+        }
 
         let count = NSAttributedString(string: badge, attributes: [
             .font: MenuBarPresentation.badgeFont,

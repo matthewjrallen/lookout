@@ -338,7 +338,9 @@ struct GitOperationsWindowTests {
         var text = ""
         do {
             try await waitFor {
-                text = LookoutNativeCapture.text(window).replacingOccurrences(of: "AlI", with: "All")
+                text = LookoutNativeCapture.text(window)
+                    .replacingOccurrences(of: "AlI", with: "All")
+                    .replacingOccurrences(of: "AII", with: "All")
                 return expected.allSatisfy { text.localizedCaseInsensitiveContains($0) }
             }
         } catch {

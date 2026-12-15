@@ -182,6 +182,19 @@ public final class DeveloperApplications {
 
     public func options(_ kind: DeveloperApplicationKind) -> [DeveloperApplication] { installed[kind] ?? [] }
     public func selected(_ kind: DeveloperApplicationKind) -> DeveloperApplication? { preferred[kind] }
+    public func configuredBundleIdentifier(_ kind: DeveloperApplicationKind) -> String? { selections[kind]?.id }
+
+    @discardableResult public func select(bundleIdentifier: String, as kind: DeveloperApplicationKind) -> Bool {
+        guard let url = locate(bundleIdentifier), let candidate = application(at: url), candidate.id == bundleIdentifier else { return false }
+        do { try select(url, as: kind); return true }
+        catch { return false }
+    }
+
+    public func clearChoice(_ kind: DeveloperApplicationKind) {
+        defaults.removeObject(forKey: kind.preferenceKey)
+        selections.removeValue(forKey: kind)
+        refresh()
+    }
     public func unavailableName(_ kind: DeveloperApplicationKind) -> String { selections[kind]?.name ?? kind.defaultName }
     public var usesSystemBrowser: Bool { selections[.browser] == nil }
 

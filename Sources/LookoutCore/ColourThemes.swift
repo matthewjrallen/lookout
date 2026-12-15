@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ColourTheme: String, CaseIterable, Identifiable, Sendable {
+public enum ColourTheme: String, Codable, CaseIterable, Identifiable, Sendable {
     case native
     case emberCoast = "ember-coast"
     case cobaltCurrent = "cobalt-current"

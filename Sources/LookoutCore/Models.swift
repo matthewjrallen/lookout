@@ -34,7 +34,7 @@ public struct Upstream: Codable, Equatable, Sendable {
 
 public enum CheckIssue: String, Error, Codable, Sendable {
     case gitUnavailable, folderUnavailable, localFailure, timedOut, authentication
-    case remoteUnavailable, noRemote, noUpstream, detached, unborn, upstreamUnavailable, dns, ssh, network
+    case remoteUnavailable, noRemote, noUpstream, detached, unborn, upstreamUnavailable, upstreamMissing, dns, ssh, network
 
     public var label: String {
         switch self {
@@ -49,6 +49,7 @@ public enum CheckIssue: String, Error, Codable, Sendable {
         case .detached: "Detached HEAD"
         case .unborn: "Waiting for the first commit"
         case .upstreamUnavailable: "Upstream branch unavailable"
+        case .upstreamMissing: "Configured upstream is missing on the remote"
         case .dns: "Remote hostname could not be resolved"
         case .ssh: "SSH connection failed"
         case .network: "Remote network connection failed"
@@ -98,8 +99,10 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
     public var localIssue: CheckIssue?
     public var remote = RemoteStatus()
     var developmentRemotes: [RemoteLink]?
+    var hasMatchingRemoteBranch: Bool?
     var localStatusFingerprint: String?
     public internal(set) var lastActivity: Date?
+    public internal(set) var lastModification: Date?
     public internal(set) var lastCommit: Date?
     public internal(set) var lastExplicitFetch: Date?
 
@@ -110,8 +113,17 @@ public struct Repository: Codable, Identifiable, Equatable, Sendable {
         notificationFingerprint(identity.map { "identity:" + $0 } ?? "path:" + path)
     }
     public var name: String { URL(fileURLWithPath: path).lastPathComponent }
+    public var hasUnpublishedBranch: Bool {
+        remote.issue == .noUpstream && hasMatchingRemoteBranch == false
+    }
+
+    public var remoteStatusLabel: String? {
+        hasUnpublishedBranch ? "Unpublished branch" : remote.issue?.label
+    }
+
     public var needsAttention: Bool {
-        !isPaused && !isUnavailable && localIssue != .folderUnavailable && (tree?.isClean == false || (remote.divergence?.ahead ?? 0) > 0
+        !isPaused && !isUnavailable && localIssue != .folderUnavailable && (tree?.isClean == false
+            || tree?.operationWarning != nil || (remote.divergence?.ahead ?? 0) > 0
             || (remote.divergence?.behind ?? 0) > 0)
     }
     public var isSynchronized: Bool {

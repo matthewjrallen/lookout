@@ -21,6 +21,8 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ViewState<SettingsNavigation.Page?> private var hoveredPage = nil
     @ViewState<Bool> private var clearGitHistory = false
+    @ViewState<Bool> private var showOrganisation = false
+    @ViewState<String?> private var monitoringRepository = nil
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
 
@@ -179,6 +181,9 @@ struct SettingsView: View {
                 NotificationSettingsView(preferences: preferences, monitor: monitor, service: notifications,
                                          showHistory: showNotificationHistory, previewSummary: previewSummary)
             }
+        case .transfer:
+            PreferenceTransferView(transfer: .init(preferences: preferences, monitor: monitor,
+                                                  applications: applications, github: github))
         case .updates: updateSettings
         }
     }
@@ -204,6 +209,17 @@ struct SettingsView: View {
                     Button("Open Login Items in System Settings", action: login.openSystemSettings)
                 }
             }
+            Section("Repository Display") {
+                Picker("Display Mode", selection: $preferences.repositoryDisplay.mode) {
+                    ForEach(RepositoryDisplayMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("Default Grouping", selection: $preferences.repositoryGrouping) {
+                    ForEach(RepositoryGrouping.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Default Sort", selection: $preferences.repositorySort) {
+                    ForEach(RepositorySort.allCases) { Text($0.rawValue).tag($0) }
+                }
+            }
             Button("Restore Default Preferences", action: preferences.restoreGeneralDefaults)
         }
         .formStyle(.grouped)
@@ -220,6 +236,19 @@ struct SettingsView: View {
             }
             Section("Monitored Folders") {
                 folders
+            }
+            if !monitor.repositories.isEmpty {
+                Section("Per-repository Monitoring") {
+                    Picker("Repository", selection: $monitoringRepository) {
+                        Text("Choose Repository").tag(String?.none)
+                        ForEach(monitor.repositories) { repository in
+                            Text(preferences.displayName(for: repository) + " · " + repository.path).tag(Optional(repository.id))
+                        }
+                    }
+                    if let repository = monitor.repositories.first(where: { $0.id == monitoringRepository }) {
+                        RepositoryMonitoringView(monitor: monitor, preferences: preferences, repository: repository)
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -300,20 +329,35 @@ struct SettingsView: View {
 
     private var repositorySettings: some View {
         Form {
+            Section("Organisation") {
+                Button("Manage Repositories…", systemImage: "folder") { showOrganisation = true }
+            }
             Section("Repository List") {
+                Picker("Display Mode", selection: $preferences.repositoryDisplay.mode) {
+                    ForEach(RepositoryDisplayMode.allCases) { Text($0.rawValue).tag($0) }
+                }
                 Picker("Sort", selection: $preferences.repositorySort) {
                     ForEach(RepositorySort.allCases) { Text($0.rawValue).tag($0) }
                 }
                 Picker("Group", selection: $preferences.repositoryGrouping) {
-                    ForEach(RepositoryGrouping.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(RepositoryGrouping.allCases) { Text($0.title).tag($0) }
                 }
                 Picker("Synchronised repositories", selection: $preferences.currentVisibility) {
                     ForEach(CurrentRepositoryVisibility.allCases) { Text($0.rawValue).tag($0) }
                 }
                 Toggle("Show favourites in a separate section", isOn: $preferences.separateFavourites)
+                Toggle("Keep favourites at the top", isOn: $preferences.repositoryDisplay.favouritesFirst)
+                Toggle("Show branch names", isOn: $preferences.repositoryDisplay.showsBranches)
+                Toggle("Show Lookout tags in detailed rows", isOn: $preferences.repositoryDisplay.showsTags)
+                Toggle("Show GitHub activity", isOn: $preferences.repositoryDisplay.showsGitHub)
+                Toggle("Keep actions visible in Expanded mode", isOn: $preferences.repositoryDisplay.keepsExpandedActions)
+                Toggle("Show group counts", isOn: $preferences.repositoryDisplay.showsGroupCounts)
+                Toggle("Show group attention counts", isOn: $preferences.repositoryDisplay.showsGroupAttention)
+                Toggle("Remember expanded groups", isOn: $preferences.repositoryDisplay.remembersGroups)
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showOrganisation) { RepositoryOrganisationView(monitor: monitor, preferences: preferences) }
     }
 
     private var shortcutSettings: some View {

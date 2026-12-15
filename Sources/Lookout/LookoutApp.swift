@@ -36,7 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let login = LoginRegistration()
     private let applications = DeveloperApplications()
     private let keyboard = PopoverKeyboard()
-    private let repositoryState = MainRepositoryState()
+    private lazy var repositoryState: MainRepositoryState = {
+        let state = MainRepositoryState()
+        state.filter = preferences.repositoryFilters.status
+        return state
+    }()
     private let settingsNavigation = SettingsNavigation()
     private let summarySelection = NotificationSummarySelection()
     private lazy var notificationDelivery = MacNotificationDelivery()
@@ -145,7 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             interaction: repositoryState, standalone: standalone, undock: { [weak self] in self?.undock() },
             notifications: notificationService,
             showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
-            showSummary: { [weak self] in self?.showSummary() }, branches: branches
+            showSummary: { [weak self] in self?.showSummary() }, branches: branches,
+            personalise: { [weak self] repository in
+                self?.popoverPresentation.closeForWindowPresentation()
+                self?.inspectors.personalise(repository)
+            }
         )
         return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view.environment(github) }
     }
@@ -205,7 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 || ($0.remote.issue?.isConfiguration != true && ($0.remote.issue != nil
                     || $0.remote.divergence == nil || $0.remote.needsRemoteCheck)))
         }
-        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, count: count, showsCount: preferences.showCount)
+        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, count: count, showsCount: preferences.showCount,
+                                               statusPalette: preferences.statusAccessibility.palette)
         if statusItem.length != presentation.width { statusItem.length = presentation.width }
         if let menuBarArtwork {
             if menuBarArtwork.presentation != presentation { menuBarArtwork.presentation = presentation }
