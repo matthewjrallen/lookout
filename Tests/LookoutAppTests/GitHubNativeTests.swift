@@ -4,7 +4,7 @@ import Testing
 @testable import Lookout
 @testable import LookoutCore
 
-private struct SyntheticTrees: RepositoryChecking {
+struct SyntheticTrees: RepositoryChecking {
     var isGitAvailable: Bool { true }
     func check(_ repository: Repository, fetch: Bool, force: Bool) async -> Repository {
         var value = repository
@@ -50,7 +50,8 @@ struct GitHubNativeTests {
         let delivery = GHDelivery()
         let service = NotificationService(monitor: monitor, preferences: prefs, delivery: delivery, defaults: defaults)
         let store = GitHubStore(monitor: monitor, preferences: prefs, notifications: service,
-                                defaults: defaults, credentials: TestVault()) { _ in try GitHubFixture.client() }
+                                defaults: defaults, credentials: TestVault(),
+                                makeClient: { _ in try GitHubFixture.client() })
         monitor.start()
         defer { monitor.willSleep() }
         for _ in 1...100 where store.names.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
@@ -89,6 +90,16 @@ struct GitHubNativeTests {
                          keyboard: PopoverKeyboard(), dismiss: {}, addFolder: {}, settings: {}, about: {},
                          editWebsites: { _ in }, inspect: { _ in }), width: 460, height: 590)
         try await capture("indicators")
+        let atlas = try #require(monitor.repositories.first { $0.name == "Atlas" })
+        let rowState = MainRepositoryState()
+        rowState.expandedRepository = atlas.id
+        show(PopoverView(monitor: monitor, updates: updates, preferences: prefs, applications: apps,
+                         keyboard: PopoverKeyboard(), dismiss: {}, addFolder: {}, settings: {}, about: {},
+                         editWebsites: { _ in }, inspect: { _ in }, interaction: rowState), width: 460, height: 590)
+        try await capture("github-toolbar")
+        let toolbar = LookoutNativeCapture.text(window)
+        #expect(toolbar.contains("GitHub") && toolbar.contains("Terminal") && toolbar.contains("More"))
+        #expect(rowState.expandedRepository == atlas.id)
         #expect(monitor.summary.attention == 0)
         show(GitHubDashboard(store: store), width: 1160, height: 765)
         try await capture("overview")
@@ -102,6 +113,23 @@ struct GitHubNativeTests {
         store.query = "missing directory"
         try await capture("issue")
         store.query = ""
+        store.open(repo, .issues)
+        let size = try #require(window.contentView)
+        for (width, height) in [(920.0, 555.0), (1170.0, 740.0)] {
+            window.setContentSize(NSSize(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(450))
+            let button = try #require(LookoutNativeCapture.point(of: "Generate Codex Prompt", in: window))
+            let firstRow = try #require(LookoutNativeCapture.point(of: "Remember", in: window))
+            let listOffset = size.isFlipped ? firstRow.y - button.y : button.y - firstRow.y
+            #expect((35...235).contains(listOffset))
+        }
+        prefs.appearance.family = .violetFrequency
+        prefs.appearance.mode = .dark
+        try await capture("issues-after")
+        store.open(repo, .issues, item: issue)
+        try await capture("issue-detail-after")
+        prefs.appearance.family = .emberCoast
+        prefs.appearance.mode = .light
         func dismiss() async throws {
             store.editor = nil
             store.prompt = nil

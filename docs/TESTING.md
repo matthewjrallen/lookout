@@ -331,3 +331,11 @@ Authenticated reads returned 2 issues, 18 pull requests, 84 workflow runs, no mi
 These single-run measurements exclude network requests and rendering. The local DMG passed checksum and image verification. A read-only mount contained the matching executable and Applications shortcut. The ad-hoc signatures verified. The app and Sparkle contain arm64 and x86_64 slices and the app targets macOS 14 on both.
 
 Write operations used mocks. Live token and private-repository access, protected merges and fork publication, real Notification Centre clicks, a full VoiceOver pass, Intel execution, macOS 14 execution and a Sparkle upgrade remain unverified.
+
+### GitHub issue refinements
+
+The Issue layout regression checks that results begin beneath the controls at 920 × 555 and 1170 × 740. It uses the same dashboard split as pull requests, Actions, milestones and releases. Compare the [reported layout](https://github.com/matthewjrallen/lookout/issues/22) with [the corrected list](releases/screenshots/0.6.0-issues-after.png) and [the selected detail](releases/screenshots/0.6.0-issue-detail-after.png). The new captures use the app’s native SwiftUI views and fictional repositories in Violet Frequency Dark.
+
+The refresh tests advance an injected clock and use two fixture pages. They check that interval and wake refreshes keep the loaded selection, search, filters and unsaved edit text. Closing the dashboard returns to first-page polling, milestone progress refreshes on the regular schedule and releases stay on a slower cadence.
+
+The bulk prompt tests follow all issue pages for two repositories, filter out pull requests, deduplicate issue identities and test assignment, label, milestone, search and explicit selection. They also verify that optional prompt fields can be omitted and that explicitly stated acceptance criteria are kept. The native repository row regression verifies independent branch and repository controls. The [expanded toolbar capture](releases/screenshots/0.6.0-github-toolbar.png) uses the 460-point repository interface.

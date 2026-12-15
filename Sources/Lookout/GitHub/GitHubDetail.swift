@@ -82,9 +82,13 @@ struct GitHubDetail: View {
                 Text("Milestone · " + (item.milestone?.title ?? "None"))
             }
             HStack {
-                if let url = GitHubID.website(item.address) { Link("Open on GitHub", destination: url) }
+                if let url = GitHubID.website(item.address) {
+                    Link(destination: url) {
+                        Label("Open on GitHub", systemImage: "arrow.up.right").underline()
+                    }
+                }
                 Spacer()
-                Menu("Copy") {
+                Menu("Copy", systemImage: "document.on.document") {
                     Button("URL") { LookoutClipboard.copy(item.address) }
                     Button("Number") { LookoutClipboard.copy(item.badge) }
                     Button("Title") { LookoutClipboard.copy(item.heading) }
@@ -97,7 +101,7 @@ struct GitHubDetail: View {
                     if [.issues, .pulls].contains(item.section) {
                         Button("Copy Codex Prompt…") { store.prompt = GitHubPrompt(items: [item]) }
                     }
-                }.fixedSize()
+                }.menuStyle(.borderedButton).fixedSize()
                 if [.issues, .pulls, .milestones].contains(item.section) {
                     Menu("Manage") { actions }.fixedSize().disabled(!writable)
                 }

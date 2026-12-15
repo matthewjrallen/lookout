@@ -36,7 +36,9 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 
 Open **Settings → GitHub** to connect GitHub CLI or a fine-grained token. Use the connected-points button to browse monitored github.com repositories in one dashboard. Local checks, Git actions, the attention badge and other hosting providers work without an account.
 
-The [GitHub guide](docs/GITHUB.md) covers permissions, repository associations, paging, issue and milestone editing, pull requests, Actions, releases, prompts, notifications and known limitations.
+The expanded repository toolbar opens its GitHub dashboard directly. Use the adjacent menu to jump to issues, pull requests, Actions, milestones or releases. The Issues page can generate one editable Codex prompt from all issues matching your chosen filters.
+
+The [GitHub guide](docs/GITHUB.md) covers connection, automatic refresh, issue and milestone editing, pull requests, Actions, releases, prompts and notifications.
 
 ## Repository statuses
 

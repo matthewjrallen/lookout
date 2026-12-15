@@ -19,6 +19,7 @@ final class GitHubStore {
     let notifications: NotificationService
     let defaults: UserDefaults
     private let credentials: any GitHubCredentials
+    private let now: () -> Date
     private let makeClient: (String) throws -> GitHubAPI
     var settings: GitHubSettings {
         didSet { save(settings, key: "github.settings") }
@@ -58,8 +59,13 @@ final class GitHubStore {
     var openSettings: () -> Void = {}
     var branchAction: ((BranchPage, Repository) -> Void)?
     var loadingPages = false
+    private var showingDashboard = false
+    private var sleeping = false
+    private var wakeRefreshPending = false
+    private var lastAttempt: Date?
     // Older pages are an explicit browsing working set. Never retain or poll them in the background.
     func closeDashboard() {
+        showingDashboard = false
         cancelPages()
         selected = nil
         checked = []
@@ -102,12 +108,14 @@ final class GitHubStore {
 
     init(monitor: Monitor, preferences: Preferences, notifications: NotificationService,
          defaults: UserDefaults = .standard, credentials: any GitHubCredentials = GitHubKeychain(),
+         now: @escaping () -> Date = { Date() },
          makeClient: @escaping (String) throws -> GitHubAPI = { try GitHubAPI(token: $0) }) {
         self.monitor = monitor
         self.preferences = preferences
         self.notifications = notifications
         self.defaults = defaults
         self.credentials = credentials
+        self.now = now
         self.makeClient = makeClient
         settings = defaults.data(forKey: "github.settings").flatMap {
             try? JSONDecoder().decode(GitHubSettings.self, from: $0)
@@ -131,8 +139,31 @@ final class GitHubStore {
             }
         }
     }
-    func tick() {
-        guard api != nil, !busy, !writing else { return }
+    func dashboardDidOpen() {
+        showingDashboard = true
+        if refreshDue { tick(foreground: true) }
+    }
+
+    func willSleep() {
+        sleeping = true
+        refreshTask?.cancel()
+    }
+
+    func didWake() {
+        sleeping = false
+        wakeRefreshPending = settings.automatic
+        if wakeRefreshPending { retry = .distantPast }
+        tick()
+    }
+
+    private var refreshInterval: TimeInterval { Double(max(1, settings.minutes) * 60) }
+
+    private var refreshDue: Bool {
+        now().timeIntervalSince(lastAttempt ?? .distantPast) >= refreshInterval
+    }
+
+    func tick(foreground: Bool = false) {
+        guard api != nil, !sleeping, !busy, !writing else { return }
         let changed = Set(names) != lastRepos
         if changed {
             let current = Set(names)
@@ -142,13 +173,16 @@ final class GitHubStore {
             drafts = drafts.filter { current.contains($0.key) }
             if let editor, !current.contains(editor.repo) { self.editor = nil }
             if let prompt, prompt.items.contains(where: { !current.contains($0.repo) }) { self.prompt = nil }
-            if !["Mine", "All"].contains(settings.scope), !current.contains(where: { GitHubID.digest($0) == settings.scope }) {
+            if !current.isEmpty, !["Mine", "All", "Favourites"].contains(settings.scope),
+               !current.contains(where: { GitHubID.digest($0) == settings.scope }) {
                 settings.scope = "All"
             }
             if let selected, !current.contains(selected.repo) { self.selected = nil }
         }
-        let due = Date().timeIntervalSince(lastRefresh ?? .distantPast) >= Double(max(1, settings.minutes) * 60)
-        if changed || (due && settings.automatic && Date() >= retry) { refresh(manual: false) }
+        if now() >= retry && (changed || wakeRefreshPending || (refreshDue && (settings.automatic || foreground))) {
+            wakeRefreshPending = false
+            refresh(manual: false)
+        }
         resolveRoute()
     }
 
@@ -170,6 +204,8 @@ final class GitHubStore {
         query = ""
         failures = 0
         retry = .distantPast
+        lastAttempt = nil
+        wakeRefreshPending = false
     }
 
     func clearContent() {
@@ -177,6 +213,7 @@ final class GitHubStore {
         information = [:]
         errors = [:]
         lastRefresh = nil
+        lastAttempt = nil
         selected = nil
         editor = nil
         drafts = [:]
@@ -269,8 +306,9 @@ final class GitHubStore {
     }
 
     func refresh(manual: Bool = true, more: [GHSection] = [], allPages: Bool = false) {
-        guard let api, !busy, !writing else { return }
+        guard let api, !sleeping, !busy, !writing else { return }
         busy = true
+        if more.isEmpty { lastAttempt = now() }
         loadingPages = !more.isEmpty
         let token = session
         let repos = more.isEmpty ? names : scopeNames
@@ -281,6 +319,7 @@ final class GitHubStore {
                     busy = false
                     loadingPages = false
                     resolveRoute()
+                    if wakeRefreshPending { tick() }
                 }
             }
             for repo in repos {
@@ -302,32 +341,13 @@ final class GitHubStore {
                     guard session == token, !Task.isCancelled else { return }
                     let previous = feeds[repo]?[section]
                     if !more.isEmpty && previous?.next == nil { continue }
-                    if !manual && [.milestones, .releases].contains(section), previous?.error == nil,
-                       let last = previous?.updated, Date().timeIntervalSince(last) < 1800 { continue }
-                    var page = more.isEmpty ? 1 : previous?.next ?? 1
+                    if !manual && section == .releases, previous?.error == nil,
+                       let last = previous?.updated, now().timeIntervalSince(last) < 1800 { continue }
                     do {
-                        repeat {
-                            let batch = try await api.list(section, repo: repo, page: page)
-                            guard token == session, !Task.isCancelled else { return }
-                            var feed = page == 1 ? GHFeed() : feeds[repo]?[section] ?? GHFeed()
-                            let seen = Set(feed.items.map(\.id))
-                            feed.items += batch.items.filter { !seen.contains($0.id) }
-                            if page == 1 { feed.firstPageCount = feed.items.count }
-                            feed.pages = page
-                            feed.updated = Date()
-                            feed.error = nil
-                            feed.incompleteReviews = feed.incompleteReviews || batch.incompleteReviews
-                            feed.next = batch.more ? page + 1 : nil
-                            feeds[repo, default: [:]][section] = feed
-                            if let selected, selected.repo == repo, selected.section == section,
-                               let updated = batch.items.first(where: { $0.id == selected.id }) { self.selected = updated }
-                            if page == 1 { await notify(batch.items, repo: repo, section: section) }
-                            page += 1
-                            let retainingSelection = manual && more.isEmpty && section == self.section && page <= (previous?.pages ?? 1)
-                            if !batch.more || (!allPages && !retainingSelection) { break }
-                        } while !Task.isCancelled
+                        try await refreshFeed(section, repo: repo, api: api, session: token,
+                                              append: !more.isEmpty, allPages: allPages)
                     } catch {
-                        guard token == session else { return }
+                        guard token == session, !Task.isCancelled else { return }
                         handle(error, repo: repo, section: section)
                     }
                 }
@@ -342,17 +362,58 @@ final class GitHubStore {
                 }
             }
             guard token == session else { return }
-            quota = await api.quota
-            guard token == session else { return }
+            let currentQuota = await api.quota
+            guard token == session, !Task.isCancelled else { return }
+            quota = currentQuota
             if more.isEmpty {
                 revision += 1
-                if errors.isEmpty && !feeds.values.contains(where: { $0.values.contains { $0.error != nil } }) {
-                    lastRefresh = Date()
-                    failures = 0
-                } else { failures = min(6, failures + 1) }
-                retry = Date().addingTimeInterval(Double(max(60, settings.minutes * 60)) * pow(2, Double(max(0, failures - 1))))
+                let problems = Array(errors.values) + feeds.values.flatMap { $0.values.compactMap(\.error) }
+                if problems.isEmpty { lastRefresh = now() }
+                // Missing or inaccessible repositories should not slow down healthy repositories.
+                let transient: Set<GitHubError> = [.offline, .service, .limited]
+                failures = problems.contains(where: transient.contains) ? min(6, failures + 1) : 0
+                retry = failures == 0 ? .distantPast :
+                    now().addingTimeInterval(refreshInterval * pow(2, Double(failures - 1)))
             }
         }
+    }
+
+    private func refreshFeed(_ section: GHSection, repo: String, api: GitHubAPI,
+                             session token: UUID, append: Bool, allPages: Bool) async throws {
+        let previous = feeds[repo]?[section] ?? GHFeed()
+        let lastPage = append ? (previous.next ?? 1) : max(1, previous.pages)
+        var page = append ? lastPage : 1
+        var feed = append ? previous : GHFeed()
+        var seen = Set(feed.items.map(\.id))
+        var firstPage = [GHItem]()
+        repeat {
+            let batch = try await api.list(section, repo: repo, page: page)
+            try Task.checkCancellation()
+            guard token == session else { throw CancellationError() }
+            // The dashboard can close while an older page is in flight.
+            if !append && page > 1 && !showingDashboard { break }
+            feed.items += batch.items.filter { seen.insert($0.id).inserted }
+            if page == 1 {
+                firstPage = feed.items
+                feed.firstPageCount = firstPage.count
+            }
+            feed.pages = page
+            feed.updated = now()
+            feed.error = nil
+            feed.incompleteReviews = feed.incompleteReviews || batch.incompleteReviews
+            feed.next = batch.more ? page + 1 : nil
+            // Explicit pagination remains incremental. Scheduled refreshes replace the
+            // loaded range together, so a list never briefly collapses to page one.
+            if append { feeds[repo, default: [:]][section] = feed }
+            page += 1
+        } while feed.next != nil && (allPages || (showingDashboard && page <= lastPage))
+
+        feeds[repo, default: [:]][section] = feed
+        if let selected, selected.repo == repo, selected.section == section,
+           let item = feed.items.first(where: { $0.id == selected.id }) {
+            self.selected = item
+        }
+        if !append { await notify(firstPage, repo: repo, section: section) }
     }
 
     private func notify(_ items: [GHItem], repo: String, section: GHSection) async {

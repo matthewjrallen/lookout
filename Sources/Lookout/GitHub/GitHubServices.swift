@@ -66,6 +66,21 @@ extension GitHubAPI {
         return GHPage(items: items, more: more, incompleteReviews: section == .pulls && items.contains { $0.decision == nil })
     }
 
+    func allIssues(in repositories: [String]) async throws -> [GHItem] {
+        var issues: [GHItem] = []
+        for repo in repositories {
+            guard GitHubID.valid(repo) == repo else { throw GitHubError.invalid }
+            let pageItems: [GHItem] = try await pages("/repos/\(repo)/issues?state=all&sort=created&direction=asc")
+            var seen = Set<Int>()
+            for var item in pageItems where item.pull_request == nil && seen.insert(item.id).inserted {
+                item.repo = repo
+                item.section = .issues
+                issues.append(item)
+            }
+        }
+        return issues
+    }
+
     // Use GitHub's aggregate decision. The most recent review alone cannot establish approval.
     func reviews(_ repo: String, numbers: [Int], fresh: Bool = false) async throws -> [Int: GHDecision] {
         struct Response: Decodable {

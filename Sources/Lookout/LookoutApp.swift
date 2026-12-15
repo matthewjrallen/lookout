@@ -284,12 +284,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func didWake() {
         notificationService.didWake()
         monitor.didWake()
+        github.didWake()
     }
 
     @objc private func willSleep() {
         popoverPresentation.closeForWindowPresentation()
         notificationService.willSleep()
         monitor.willSleep()
+        github.willSleep()
     }
 
     @objc private func volumesChanged() { monitor.volumesChanged() }
@@ -354,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             githubWindow = window
         }
         present(githubWindow)
+        github.dashboardDidOpen()
     }
 
     private func inspect(_ repository: Repository) {

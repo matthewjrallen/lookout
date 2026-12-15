@@ -193,11 +193,12 @@ extension GitHubTests {
         let prefs = Preferences(defaults: defaults)
         let monitor = Monitor(preferences: prefs)
         let notifications = NotificationService(monitor: monitor, preferences: prefs, delivery: GHDelivery(), defaults: defaults)
-        let store = GitHubStore(monitor: monitor, preferences: prefs, notifications: notifications, defaults: defaults, credentials: vault) { value in
+        let store = GitHubStore(monitor: monitor, preferences: prefs, notifications: notifications,
+                                defaults: defaults, credentials: vault, makeClient: { value in
             try GitHubAPI(token: value, transport: StubGitHub { _, _ in
                 .json(value == "first-fixture" ? F.user : #"{"id":50,"login":"tom"}"#)
             })
-        }
+        })
         store.settings.method = .token
         store.settings.enabled = true
         await store.connect(token: "first-fixture")
@@ -476,5 +477,143 @@ extension GitHubTests {
         #expect(page.items.first?.id == 77)
         let totals = try await api.openCounts(F.repository)
         #expect(totals == [.issues: 124, .pulls: 3])
+    }
+}
+
+extension GitHubTests {
+    @Test func bulkPromptLoadsEveryRepositoryPageAndAppliesCheckedFilters() async throws {
+        let second = #"{"id":18,"number":18,"state":"closed","title":"Repair second page","body":"Includes a keyboard fix.","labels":[{"name":"bug"}],"milestone":{"number":3,"title":"Workspace polish"}}"#
+        let pr = #"{"id":19,"number":19,"state":"open","title":"Pull request","pull_request":{}}"#
+        let transport = StubGitHub { request, _ in
+            let url = try #require(request.url)
+            switch (url.path, url.query?.hasSuffix("&page=2") == true) {
+            case ("/repos/studio/atlas/issues", false):
+                return .json("[\(F.issue),\(pr)]", headers: ["link": "<https://api.github.com/next>; rel=\"next\""])
+            case ("/repos/studio/atlas/issues", true):
+                return .json("[\(second),\(F.issue)]")
+            default:
+                return .json("[\(second)]")
+            }
+        }
+        let api = try GitHubAPI(token: "fixture", transport: transport)
+        let issues = try await api.allIssues(in: ["studio/atlas", "studio/beacon"])
+        #expect(issues.count == 3)
+        #expect(Set(issues.map(\.repo)) == ["studio/atlas", "studio/beacon"])
+
+        func matches(_ options: GHIssuePromptFilter) -> [GHItem] {
+            options.matches(issues, filter: GHFilter(label: "bug"), pageStatus: "All", query: "keyboard",
+                            selected: ["studio/atlas/Issues/18"], login: "alex", mine: false)
+        }
+        #expect(matches(.init()).map(\.number) == [16])
+        let unassigned = GHIssuePromptFilter(status: "Closed", assignment: "Unassigned", labels: ["bug"],
+                                             milestones: ["Workspace polish"], reuseFilters: true, reuseSearch: true)
+        #expect(matches(unassigned).map(\.number) == [18, 18])
+        var explicit = unassigned
+        explicit.selectedOnly = true
+        #expect(matches(explicit).map(\.key) == ["studio/atlas/Issues/18"])
+        var assigned = GHIssuePromptFilter(assignment: "Assigned to me", assignees: ["alex"])
+        #expect(matches(assigned).map(\.number) == [16])
+        assigned.selectedOnly = true
+        #expect(matches(assigned).isEmpty)
+    }
+
+    @Test func bulkPromptOmitsOptionalFieldsAndPreservesExplicitCriteria() throws {
+        let issue = try F.item(F.issue, .issues)
+        let content = GHPromptContent(descriptions: false, labels: false, milestones: false,
+                                      urls: false, testing: false, pullRequest: false)
+        let prompt = GitHubPrompt(items: [issue], comments: [issue.key: ["Private comment"]], content: content)
+        var settings = GitHubSettings()
+        settings.comments = false
+        settings.custom = "Use the issue tracker to review context."
+        let result = prompt.render(settings: settings)
+        #expect(result.contains("## studio/atlas"))
+        #expect(result.contains("Use the issue tracker to review context."))
+        #expect(result.contains("> - [ ] Reopen the last workspace"))
+        for omitted in ["https://github.com", "Workspace polish", "enhancement", "Private comment",
+                        "## Expected behaviour", "Add regression tests", "open a pull request"] {
+            #expect(!result.contains(omitted))
+        }
+    }
+
+    @Test @MainActor func backgroundRefreshPreservesBrowsingAndCatchesUpOnWake() async throws {
+        let key = "GHRefresh." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(key)
+        defer {
+            defaults.removePersistentDomain(forName: key)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let git = directory.appendingPathComponent("Atlas/.git")
+        try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+        try Data("ref: refs/heads/restore\n".utf8).write(to: git.appendingPathComponent("HEAD"))
+        let prefs = Preferences(defaults: defaults)
+        prefs.add([directory])
+        let monitor = Monitor(preferences: prefs, checker: SyntheticTrees())
+        let service = NotificationService(monitor: monitor, preferences: prefs, delivery: GHDelivery(), defaults: defaults)
+        let transport = StubGitHub { request, call in
+            if request.url?.path.hasSuffix("/issues") == true {
+                if request.url?.query?.hasSuffix("&page=2") == true {
+                    let issue = F.issue.replacingOccurrences(of: "\"id\":16,\"number\":16", with: "\"id\":18,\"number\":18")
+                    return .json("[\(issue)]")
+                }
+                let updated = F.issue.replacingOccurrences(of: "selected workspace", with: "selected workspace \(call)")
+                return .json("[\(updated)]", headers: ["link": "<https://api.github.com/next>; rel=\"next\""])
+            }
+            return F.respond(request)
+        }
+        var clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let store = GitHubStore(monitor: monitor, preferences: prefs, notifications: service,
+                                defaults: defaults, credentials: TestVault(), now: { clock }) { _ in
+            try GitHubAPI(token: "fixture", transport: transport)
+        }
+        func settled() async throws {
+            for _ in 1...150 where store.busy { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(!store.busy)
+        }
+        monitor.start()
+        defer { monitor.willSleep() }
+        for _ in 1...150 where store.names.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(store.names == [F.repository])
+        store.settings.enabled = true
+        await store.connect()
+        try await settled()
+        store.dashboardDidOpen()
+        store.refresh(more: [.issues])
+        try await settled()
+
+        let feed = try #require(store.feeds[F.repository]?[.issues])
+        #expect(feed.items.count == 2)
+        let selected = try #require(feed.items.last)
+        store.selected = selected
+        store.query = "workspace"
+        store.settings.filters[GHSection.issues.rawValue] = "Assigned to me"
+        store.compose(.edit, repo: F.repository, item: selected)
+        store.editor?.body = "Unsaved text"
+        let before = await transport.calls.count
+        clock += 300
+        store.tick()
+        store.tick()
+        try await settled()
+        #expect(await transport.calls.count > before)
+        let refreshed = try #require(store.feeds[F.repository]?[.issues])
+        #expect(refreshed.items.count == 2 && refreshed.items.first?.heading != feed.items.first?.heading)
+        #expect(store.selected?.key == selected.key && store.query == "workspace")
+        #expect(store.settings.filters[GHSection.issues.rawValue] == "Assigned to me")
+        #expect(store.editor?.body == "Unsaved text")
+        #expect(store.lastRefresh == clock)
+
+        store.closeDashboard()
+        store.willSleep()
+        clock += 10
+        store.tick()
+        #expect(!store.busy)
+        store.didWake()
+        try await settled()
+        #expect(store.lastRefresh == clock)
+        #expect(store.feeds[F.repository]?[.issues]?.pages == 1)
+        let calls = await transport.calls
+        #expect(calls.filter { $0.url?.path.hasSuffix("/milestones") == true }.count == 3)
+        #expect(calls.filter { $0.url?.path.hasSuffix("/releases") == true }.count == 1)
+        await store.disconnect()
     }
 }

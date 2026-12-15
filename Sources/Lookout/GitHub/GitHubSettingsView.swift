@@ -193,6 +193,25 @@ struct GitHubRepositoryActions: View {
     }
 }
 
+struct GitHubRepositoryDestinations: View {
+    let store: GitHubStore
+    let name: String
+
+    var body: some View {
+        if store.user == nil {
+            Button("Connect to GitHub…", action: store.openSettings)
+            Divider()
+        }
+        ForEach(GHSection.allCases.dropFirst(), id: \.self) { section in
+            Button(section.rawValue, systemImage: section.icon) { store.open(name, section) }
+        }
+        if let url = GitHubID.website("https://github.com/" + name) {
+            Divider()
+            Link("Open on GitHub", destination: url)
+        }
+    }
+}
+
 struct GitHubIndicators: View {
     let store: GitHubStore
     let repository: Repository
@@ -205,23 +224,37 @@ struct GitHubIndicators: View {
                     if store.settings.showRuns, let run = data[.runs]?.items.first(where: {
                         $0.isRun(for: tracking.repo, branch: tracking.branch, sha: sha)
                     }) {
-                        Button("CI " + run.phase.lowercased()) { store.open(repo, .runs, item: run) }
+                        indicator("CI " + run.phase.lowercased(), help: "Open matching workflow") {
+                            store.open(repo, .runs, item: run)
+                        }
                     }
                     if store.settings.showPulls, let pr = data[.pulls]?.items.first(where: {
                         $0.identifiesHead(tracking.repo, tracking.branch) && ($0.state == "open" || $0.head?.sha == sha)
                     }) {
-                        Button(pr.badge + " " + pr.branchStatus) { store.open(repo, .pulls, item: pr) }
+                        indicator(pr.badge + " " + pr.branchStatus, help: "Open matching pull request") {
+                            store.open(repo, .pulls, item: pr)
+                        }
                     }
                 }
                 if store.errors[repo] != nil || data.values.contains(where: { $0.error != nil }) { Text("Stale") }
                 Spacer(minLength: 0)
-            }.lineLimit(1).font(.caption).buttonStyle(.link).padding(.leading, 14).padding(.bottom, 5)
+            }.lineLimit(1).font(.caption).padding(.horizontal, 10).padding(.bottom, 5)
         }
     }
+    private func indicator(_ title: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text(title)
+                Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+            }
+        }.buttonStyle(CompactActionStyle()).help(help)
+    }
+
     @ViewBuilder private func count(_ feed: GHFeed?, _ section: GHSection, _ repo: String, _ label: String) -> some View {
         if let feed, feed.updated != nil, feed.error == nil {
             let amount = feed.openCount ?? feed.items.filter { $0.state == "open" }.count
-            Button("\(amount)" + (feed.next == nil || feed.openCount != nil ? " " : "+ ") + (amount == 1 ? String(label.dropLast()) : label)) {
+            let text = "\(amount)" + (feed.next == nil || feed.openCount != nil ? " " : "+ ") + (amount == 1 ? String(label.dropLast()) : label)
+            indicator(text, help: "Browse open " + section.rawValue.lowercased()) {
                 store.settings.filters[section.rawValue] = "Open"
                 store.open(repo, section)
             }

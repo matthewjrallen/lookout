@@ -260,12 +260,23 @@ struct GitHubEditor: View {
 
 struct GitHubPromptEditor: View {
     let store: GitHubStore
-    @ViewState<GitHubPrompt> var context: GitHubPrompt
-    @ViewState<GitHubSettings> private var options = GitHubSettings()
+    @ViewState<GitHubPrompt> private var context: GitHubPrompt
+    @ViewState<GitHubSettings> private var options: GitHubSettings
+    private let initialSettings: GitHubSettings
+    private let close: () -> Void
     @ViewState<String> private var text = ""
     @ViewState<String> private var warning = ""
     @ViewState<Bool> private var loading = true
     @ViewState<Bool> private var changed = false
+
+    init(store: GitHubStore, context: GitHubPrompt, initialSettings: GitHubSettings? = nil, close: (() -> Void)? = nil) {
+        self.store = store
+        let settings = initialSettings ?? store.settings
+        self.initialSettings = settings
+        self.close = close ?? { store.prompt = nil }
+        _context = ViewState(initialValue: context)
+        _options = ViewState(initialValue: settings)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -285,10 +296,10 @@ struct GitHubPromptEditor: View {
             TextEditor(text: Binding(get: { text }, set: { text = $0; changed = true }))
                 .font(.system(.body, design: .monospaced)).border(.quaternary).disabled(loading)
             HStack {
-                Button("Close") { store.prompt = nil }.keyboardShortcut(.cancelAction)
-                Button("Reset") { changed = false; options = store.settings; render() }
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Button("Reset") { changed = false; options = initialSettings; render() }.disabled(loading)
                 Spacer()
-                Button("Save Markdown…") {
+                Button("Save as Markdown…") {
                     let panel = NSSavePanel()
                     panel.nameFieldStringValue = "Implementation.md"
                     if panel.runModal() == .OK, let url = panel.url {
@@ -297,30 +308,55 @@ struct GitHubPromptEditor: View {
                     }
                 }.disabled(loading)
                 Button("Copy Prompt") {
-                    if LookoutClipboard.copy(GitHubPrompt.redact(text)) { store.prompt = nil }
+                    if LookoutClipboard.copy(GitHubPrompt.redact(text)) { close() }
                 }.themedProminentButton().disabled(loading)
             }
         }.buttonStyle(.borderless).foregroundStyle(.primary, .secondary).padding(20).frame(width: 690, height: 600)
-        .onChange(of: options.comments) { render() }
         .onChange(of: options.logs) { render() }
         .onChange(of: options.criteria) { render() }
         .onChange(of: options.custom) { render() }
-        .task {
-            options = store.settings
-            if let api = store.api {
-                for item in context.items where item.number != nil {
-                    do {
+        .task(id: options.comments) { await loadPreview() }
+    }
+
+    private func loadPreview() async {
+        loading = true
+        warning = ""
+        if let api = store.api {
+            for item in context.items where item.number != nil && (options.comments || context.content == nil) {
+                do {
+                    if options.comments && item.comments != 0 && context.comments[item.key] == nil {
                         let comments: [GHComment] = try await api.pages("/repos/\(item.repo)/issues/\(item.number ?? 0)/comments")
+                        guard !Task.isCancelled else { return }
                         context.comments[item.key] = comments.map { "@\($0.user?.login ?? "unknown")\n\($0.body ?? "")" }
+                    }
+                    // The individual prompt preserves its related issue links.
+                    if context.content == nil && context.links[item.key] == nil {
                         let activity = try await api.issueActivity(item)
-                        context.links[item.key] = activity.compactMap { $0.source?.issue?.html_url }.compactMap(GitHubID.website).map(\.absoluteString)
-                    } catch { warning = "Some comments or links could not be loaded." }
-                    if Task.isCancelled { return }
+                        guard !Task.isCancelled else { return }
+                        context.links[item.key] = activity.compactMap { $0.source?.issue?.html_url }
+                            .compactMap(GitHubID.website).map(\.absoluteString)
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    let failure = GitHubError.safe(error)
+                    if failure == .authentication {
+                        store.handle(failure, repo: item.repo)
+                        close()
+                        return
+                    }
+                    if context.content != nil && [.forbidden, .missing, .moved].contains(failure) {
+                        // A comments permission failure can be narrower than access to the issue.
+                        warning = "Some requested comments could not be loaded. " + failure.rawValue
+                    } else {
+                        warning = "Some comments or links could not be loaded."
+                    }
                 }
             }
-            render()
-            loading = false
         }
+        guard !Task.isCancelled else { return }
+        render()
+        loading = false
     }
+
     private func render() { if !changed { text = context.render(settings: options) } }
 }

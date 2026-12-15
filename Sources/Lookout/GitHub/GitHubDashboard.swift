@@ -40,6 +40,7 @@ struct GitHubDashboard: View {
     @Environment(\.themePalette) private var palette
     @ViewState<GHFilter> private var options = GHFilter()
     @FocusState private var searching: Bool
+    @ViewState<Bool> private var configuringPrompt = false
     private var section: GHSection { store.section }
     private var categories: [GHSection] { section == .overview ? Array(GHSection.allCases.dropFirst()) : [section] }
     private var feeds: [GHFeed] {
@@ -74,15 +75,17 @@ struct GitHubDashboard: View {
                         overview
                     } else {
                         HSplitView {
-                            results.frame(minWidth: 266, idealWidth: 332, maxWidth: 450)
-                            if let item = store.selected {
-                                GitHubDetail(store: store, item: item).id(item.key).frame(minWidth: 400)
-                            } else {
-                                ContentUnavailableView("Select an item", systemImage: "sidebar.right").frame(minWidth: 400)
-                            }
+                            results
+                                .frame(minWidth: 266, idealWidth: 332, maxWidth: 450,
+                                       maxHeight: .infinity, alignment: .topLeading)
+                            detailPane
+                                .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .layoutPriority(1)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,13 +97,28 @@ struct GitHubDashboard: View {
             GitHubEditor(store: store, change: change).id(change.id).interactiveDismissDisabled()
         }
         .sheet(item: $store.prompt) { prompt in GitHubPromptEditor(store: store, context: prompt) }
-        .onChange(of: store.session) { options = GHFilter() }
+        .sheet(isPresented: $configuringPrompt) {
+            IssuePromptSheet(store: store, repositories: Set(store.scopeNames), currentFilter: options,
+                             currentStatus: filter, currentSearch: store.query, currentSelection: store.checked,
+                             currentMine: store.settings.scope == "Mine") { configuringPrompt = false }
+        }
+        .onChange(of: store.session) { options = GHFilter(); configuringPrompt = false }
         .onChange(of: section) { store.cancelPages(); options = GHFilter(); store.checked.removeAll() }
         .onChange(of: store.settings.scope) { store.cancelPages(); options = GHFilter(); store.checked.removeAll() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             if (note.object as? NSWindow)?.frameAutosaveName == "LookoutGitHub" {
                 store.closeDashboard()
             }
+        }
+    }
+
+    @ViewBuilder private var detailPane: some View {
+        if let item = store.selected {
+            GitHubDetail(store: store, item: item).id(item.key)
+        } else {
+            Label("Select an item to see its details.", systemImage: "sidebar.right")
+                .foregroundStyle(.secondary)
+                .padding(20)
         }
     }
 
@@ -131,6 +149,10 @@ struct GitHubDashboard: View {
                 Spacer()
                 if store.busy { ProgressView().controlSize(.small) }
                 if store.loadingPages { Button("Stop") { store.cancelPages() } }
+                if section == .issues {
+                    Button("Generate Codex Prompt…", systemImage: "text.badge.plus") { configuringPrompt = true }
+                        .themedProminentButton().fixedSize().disabled(store.scopeNames.isEmpty)
+                }
                 Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .keyboardShortcut("r").disabled(store.busy || store.writing).help("Refresh GitHub").accessibilityLabel("Refresh GitHub")
                 Menu("New", systemImage: "plus") {
@@ -204,17 +226,21 @@ struct GitHubDashboard: View {
             }
             if feeds.contains(where: \.incompleteReviews) { Text("Some review decisions or checks are unavailable.") }
             HStack {
-                if feeds.contains(where: { $0.next != nil }) {
+                Text(store.lastRefresh.map { "Last successful refresh " + $0.formatted() } ?? "Waiting for complete data")
+                Spacer(minLength: 4)
+                Text(store.quota)
+            }
+            if feeds.contains(where: { $0.next != nil }) {
+                HStack {
                     Text("Search and filters cover loaded pages only.")
                     Button("Load More") { store.refresh(more: categories) }.disabled(store.busy)
                     Button("Load All Pages") { store.refresh(more: categories, allPages: true) }.disabled(store.busy)
-                } else {
-                    Text(store.lastRefresh.map { "Last complete refresh " + $0.formatted() } ?? "Waiting for complete data")
-                    Spacer()
-                    Text(store.quota)
                 }
             }
-        }.font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 10)
+        }
+        .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.bottom, 10)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var overview: some View {
@@ -249,16 +275,22 @@ struct GitHubDashboard: View {
                     Label(title, systemImage: page.icon).font(.headline)
                     Spacer()
                     Text(unknown ? "—" : "\(matches.count)" + (partial ? "+" : "")).font(.title2.bold())
+                    Image(systemName: "chevron.right").font(.caption.bold())
                 }
-            }.buttonStyle(.plain)
+            }.buttonStyle(CompactActionStyle())
+                .help("Browse " + title.lowercased())
             ThemeDivider()
             ForEach(matches.prefix(2), id: \.key) { item in
                 Button {
                     store.settings.filters[page.rawValue] = condition
                     store.open(item.repo, page, item: item)
                 } label: {
-                    HStack { Text(item.heading).lineLimit(1); Spacer(); Text(item.repo).font(.caption).lineLimit(1) }
-                }.buttonStyle(.plain)
+                    HStack {
+                        Text(item.heading).underline().lineLimit(1)
+                        Spacer()
+                        Text(item.repo).font(.caption).lineLimit(1)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.link)
             }
             Spacer(minLength: 0)
         }.padding(16).frame(height: 128).background(palette.card, in: .rect(cornerRadius: 12))
@@ -270,11 +302,9 @@ struct GitHubDashboard: View {
         return VStack(spacing: 0) {
             if section == .issues {
                 HStack {
-                    Text("\(visible.count) results").foregroundStyle(.secondary)
+                    Text(visible.count == 1 ? "1 result" : "\(visible.count) results").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Codex Prompt (\(store.checked.count))") {
-                        store.prompt = GitHubPrompt(items: items.filter { store.checked.contains($0.key) })
-                    }.disabled(store.checked.isEmpty)
+                    if !store.checked.isEmpty { Text("\(store.checked.count) selected for prompt").font(.caption) }
                 }.padding(10)
             }
             List(visible, id: \.key, selection: Binding<String?>(get: { store.selected?.key }, set: { key in
@@ -287,9 +317,27 @@ struct GitHubDashboard: View {
                         })).labelsHidden().toggleStyle(.checkbox)
                     }
                     GitHubRow(item: item)
-                }.padding(.vertical, 7).tag(item.key)
-            }.scrollContentBackground(.hidden)
-        }.background(palette.secondaryBackground.opacity(0.48))
+                    Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
+                        .padding(.top, 3).accessibilityHidden(true)
+                }
+                .padding(.vertical, 7).contentShape(Rectangle()).tag(item.key)
+                .modifier(InspectorRowBackground(selected: store.selected?.key == item.key))
+                .accessibilityHint("Select to open details")
+            }
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .topLeading) {
+                if visible.isEmpty {
+                    HStack {
+                        if store.busy && feeds.isEmpty { ProgressView().controlSize(.small) }
+                        Text(store.busy && feeds.isEmpty ? "Loading…" : "No matching items").foregroundStyle(.secondary)
+                    }
+                    .padding(16).allowsHitTesting(false)
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(palette.secondaryBackground.opacity(0.48))
     }
 }
 
