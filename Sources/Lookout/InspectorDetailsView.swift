@@ -190,6 +190,7 @@ struct InspectorDetailsView: View {
         case .detached: next = "History follows this commit. Branch comparison requires a checked-out tracking branch."
         case .unborn: next = "History and branch comparison become available after the first commit."
         case .upstreamUnavailable: next = "Check whether the configured branch still exists and whether its history is available locally."
+        case .upstreamMissing: next = "Check the remote, then choose a new upstream or publish a branch if appropriate."
         case .dns: next = "Check the remote hostname, DNS and any required VPN or proxy."
         case .ssh: next = "Check the SSH host, host key and SSH configuration."
         case .network: next = "Check the connection, VPN or proxy and whether the server is reachable."

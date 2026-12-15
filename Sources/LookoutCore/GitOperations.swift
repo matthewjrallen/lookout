@@ -468,7 +468,7 @@ public struct GitOperationService: Sendable {
         let result = await git.run(executable, path, ["-c", "credential.interactive=false", "ls-remote",
             "--symref", "--exit-code", "--", address, "HEAD", source],
             network: true, localTransport: isFileRemote(location), outputLimit: 64 * 1024)
-        guard result.code == 0 else { return .failure(result.code == 2 ? .upstreamUnavailable : git.classify(result)) }
+        guard result.code == 0 else { return .failure(result.code == 2 ? .upstreamMissing : git.classify(result)) }
         var commit: String?
         var isDefault = false
         for line in String(decoding: result.output, as: UTF8.self).split(separator: "\n") {

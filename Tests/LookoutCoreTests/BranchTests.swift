@@ -4,6 +4,56 @@ import Testing
 
 @Suite(.serialized)
 struct BranchTests {
+    @Test func classifiesUnpublishedBranchesAndReconcilesPublication() async throws {
+        let r = try OperationRemote()
+        func group(_ repository: Repository, filter: RepositoryFilter = .all) -> String? {
+            RepositoryList(repositories: [repository], folders: [], favourites: [], query: "", filter: filter,
+                           sort: .priority, grouping: .status, visibility: .show,
+                           separateFavourites: false).groups.first?.id
+        }
+
+        try r.fixture.run(r.work, "switch", "-c", "external")
+        let unpublished = try await r.status()
+        #expect(group(unpublished) == "unpublished")
+        #expect(RepositorySummary([unpublished]).attention == 0)
+
+        try r.fixture.write("edit", "untracked", in: r.work)
+        let dirty = try await r.status()
+        #expect(group(dirty) == "attention")
+        #expect(group(dirty, filter: .unpublished) == "attention")
+        #expect(RepositorySummary([dirty]).attention == 1)
+        try FileManager.default.removeItem(at: r.work.appendingPathComponent("untracked"))
+
+        var publish = BranchRequest(.publish, name: "external")
+        publish.remote = "server"
+        try await r.perform(publish)
+        let published = await r.client.check(unpublished, fetch: true, force: true)
+        #expect(group(published) == "current")
+        #expect(group(published, filter: .unpublished) == nil)
+
+        try r.fixture.run(r.work, "branch", "--unset-upstream")
+        #expect(group(try await r.status()) == "no-upstream")
+        try r.fixture.run(r.work, "branch", "--set-upstream-to=server/external")
+        try r.fixture.run(r.bare, "update-ref", "-d", "refs/heads/external")
+        let local = await r.client.check(published, fetch: false, force: false)
+        let upstream = try #require(local.remote.upstream)
+        let branch = try await BranchIntelligence(git: r.client).snapshot(local, rules: .init()).current
+        #expect(try await !r.service.verifyUpstream(#require(branch), in: r.work.path))
+        // Git reports an exact fetch of the deleted ref as absent. A timed-out
+        // fetch or a missing local tracking ref alone cannot establish that.
+        let report = CommandResult(code: 128, output: Data(),
+                                   error: Data("fatal: couldn't find remote ref refs/heads/external\n".utf8), expired: false)
+        let observation = RemoteObservation(upstream: upstream, trackingAtStart: local.remote.trackingCommit,
+                                            checkedAt: Date(), result: .failure(r.client.classify(report)))
+        var missing = local
+        missing.remote = try #require(await r.client.applyRemote(observation, to: local))
+        #expect(group(missing) == "upstream-missing")
+        #expect(!missing.isSynchronized)
+        try r.fixture.run(r.work, "remote", "remove", "server")
+        #expect(group(try await r.status()) == "no-remote")
+        #expect(group(Repository(path: "/not-yet-checked")) == "unknown")
+    }
+
     @Test func discoveryTrackingAndPublication() async throws {
         let r = try OperationRemote()
         let reader = BranchIntelligence(git: r.client)

@@ -3,6 +3,7 @@ import Foundation
 public enum RepositoryFilter: String, CaseIterable, Identifiable {
     case all = "All Repositories"
     case attention = "Needs Attention"
+    case unpublished = "Unpublished Branches"
     case uncommitted = "Uncommitted Changes"
     case outgoing = "Commits to Push"
     case incoming = "Commits to Pull"
@@ -18,6 +19,7 @@ public enum RepositoryFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: true
         case .attention: repository.needsAttention
+        case .unpublished: !repository.isPaused && !repository.isUnavailable && repository.hasUnpublishedBranch
         case .uncommitted: repository.tree?.isClean == false
         case .outgoing: (repository.remote.divergence?.ahead ?? 0) > 0
         case .incoming: (repository.remote.divergence?.behind ?? 0) > 0
@@ -25,8 +27,10 @@ public enum RepositoryFilter: String, CaseIterable, Identifiable {
         case .current: repository.isSynchronized
         case .favourites: favourite
         case .paused: repository.isPaused
-        case .unknown: repository.isUnavailable || repository.localIssue != nil || repository.tree == nil
-            || repository.remote.issue != nil || repository.remote.needsRemoteCheck || repository.remote.divergence == nil
+        case .unknown: RepositoryList.statusGroup(repository).0 == "unknown"
+            || (!repository.isPaused && repository.remote.issue?.isConfiguration != true && !repository.isSynchronized
+                && (repository.localIssue != nil || repository.remote.issue != nil
+                    || repository.remote.needsRemoteCheck || repository.remote.divergence == nil))
         }
     }
 }
@@ -92,7 +96,8 @@ public struct RepositoryList {
         }
         let matches = repositories.filter { repository in
             guard !search.isEmpty else { return true }
-            var fields = [repository.name, repository.path, repository.tree?.branchLabel ?? ""]
+            var fields = [repository.name, repository.path, repository.tree?.branchLabel ?? "",
+                          Self.statusGroup(repository).1, repository.remoteStatusLabel ?? ""]
             fields += rootNames[repository.path] ?? []
             for remote in repository.remoteLinks {
                 fields.append(remote.name)
@@ -129,14 +134,14 @@ public struct RepositoryList {
             } else if grouping == .folder, let root = roots[repository.path] {
                 group = ("folder:" + root.path, root.name)
             } else if grouping == .folder {
-                group = ("other", "Other Repositories")
+                group = ("unassigned-folder", "Outside Monitored Folders")
             } else {
                 group = Self.statusGroup(repository)
             }
             byID[group.0, default: Group(id: group.0, name: group.1)].repositories.append(repository)
         }
         hiddenCount = hidden
-        let order = ["favourites", "attention", "current", "other", "paused", "collapsed-current"]
+        let order = ["favourites"] + Self.statusOrder + ["unassigned-folder", "collapsed-current"]
         groups = byID.values.sorted {
             let left = order.firstIndex(of: $0.id) ?? 2
             let right = order.firstIndex(of: $1.id) ?? 2
@@ -146,17 +151,33 @@ public struct RepositoryList {
         }
     }
 
-    private static func statusGroup(_ repository: Repository) -> (String, String) {
+    private static let statusOrder = ["attention", "unpublished", "upstream-missing", "no-upstream", "no-remote",
+                                      "local-state", "unknown", "current", "paused"]
+
+    static func statusGroup(_ repository: Repository) -> (String, String) {
         if repository.isPaused { return ("paused", "Paused") }
+        if repository.isUnavailable || repository.localIssue == .folderUnavailable {
+            return ("unknown", "Unavailable or Unknown")
+        }
         if repository.needsAttention { return ("attention", "Needs Attention") }
         if repository.isSynchronized { return ("current", "Up to Date") }
-        return ("other", "Other Repositories")
+        if repository.localIssue == nil {
+            switch repository.remote.issue {
+            case .noUpstream where repository.hasUnpublishedBranch: return ("unpublished", "Unpublished Branches")
+            case .noUpstream: return ("no-upstream", "No Upstream")
+            case .noRemote: return ("no-remote", "No Remote")
+            case .upstreamMissing: return ("upstream-missing", "Missing Upstream")
+            case .detached, .unborn: return ("local-state", "Local Branch State")
+            default: break
+            }
+        }
+        return ("unknown", "Unavailable or Unknown")
     }
 
     private static func precedes(_ left: Repository, _ right: Repository, sort: RepositorySort) -> Bool {
         switch sort {
         case .priority:
-            let order = ["attention", "other", "current", "paused"]
+            let order = statusOrder
             let leftIndex = order.firstIndex(of: statusGroup(left).0)
             let rightIndex = order.firstIndex(of: statusGroup(right).0)
             if leftIndex != rightIndex, let leftIndex, let rightIndex { return leftIndex < rightIndex }

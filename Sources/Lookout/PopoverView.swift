@@ -785,9 +785,12 @@ private struct RepositoryRow: View {
             } else if let issue = repository.localIssue {
                 mark(issue.label, "exclamationmark.circle", issue == .folderUnavailable ? palette.git(.unknown) : palette.git(.conflict))
             }
-            if let issue = repository.remote.issue {
-                let detail = repository.remote.isStale ? "\(issue.label) · stale" : issue.label
-                mark(detail, "cloud.slash", .secondary)
+            if let label = repository.remoteStatusLabel {
+                let detail = repository.remote.isStale ? "\(label) · stale" : label
+                mark(detail, repository.hasUnpublishedBranch ? "arrow.up.circle" : "cloud.slash", .secondary,
+                     detail: repository.hasUnpublishedBranch
+                        ? "No upstream or matching local remote-tracking branch. Publish Branch checks the destination."
+                        : nil)
             } else if !repository.isPaused && !repository.isUnavailable
                         && (repository.remote.divergence == nil || repository.remote.needsRemoteCheck) && repository.localIssue == nil {
                 mark("Remote status unknown", "cloud", .secondary)

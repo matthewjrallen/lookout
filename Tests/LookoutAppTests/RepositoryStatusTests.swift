@@ -88,6 +88,13 @@ struct RepositoryStatusTests {
         try FileManager.default.removeItem(at: repo.appendingPathComponent("new.txt"))
         _ = try await waitFor { monitor.summary.attention == 1 ? true : nil }
         _ = try await waitForText(in: popoverView) { $0.contains("Clean and synchronised") && !$0.contains("6 files changed") }
+
+        let remote = fixture.appendingPathComponent("origin.git")
+        try git(fixture, "init", "--bare", remote.path)
+        try git(repo, "remote", "add", "origin", remote.path)
+        try git(repo, "switch", "-c", "fix/local-work")
+        _ = try await waitForText(in: popoverView) { $0.contains("Unpublished Branches") && $0.contains("Unpublished branch") }
+        try LookoutNativeCapture.write(window, named: "0.7.0-unpublished-branch")
     }
 
     private func git(_ directory: URL, _ arguments: String...) throws {
