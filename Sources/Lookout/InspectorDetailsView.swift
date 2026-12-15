@@ -73,6 +73,9 @@ struct InspectorDetailsView: View {
                 }
                 group("Branch") {
                     value("Branch Name", repository.tree?.branch)
+                    if let branch = repository.tree?.branch, let issue = preferences.issue(for: repository, branch: branch) {
+                        LocalIssueLink(issue: issue)
+                    }
                     value("HEAD", repository.tree?.head, monospaced: true)
                     value("Detached HEAD", repository.tree.map { $0.branch == nil ? "Yes" : "No" })
                     value("Upstream Branch", repository.upstreamLabel)

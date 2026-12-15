@@ -76,6 +76,22 @@ public final class Preferences {
     public var branches: BranchPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(branches), forKey: "branches") }
     }
+    public var issueBranchNaming: IssueBranchNaming {
+        didSet { defaults.set(try? PropertyListEncoder().encode(issueBranchNaming), forKey: "issueBranchNaming") }
+    }
+    public private(set) var branchIssues: [String: [String: BranchIssue]] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(branchIssues), forKey: "branchIssues") }
+    }
+
+    public func issue(for repository: Repository, branch: String) -> BranchIssue? {
+        branchIssues[repository.notificationID]?[branch]
+    }
+
+    public func associate(_ issue: BranchIssue?, with repository: Repository, branch: String) {
+        var associations = branchIssues[repository.notificationID] ?? [:]
+        associations[branch] = issue
+        branchIssues[repository.notificationID] = associations.isEmpty ? nil : associations
+    }
     public var notifications: NotificationPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(notifications), forKey: "notifications") }
     }
@@ -168,6 +184,10 @@ public final class Preferences {
     public func setGroupExpanded(_ id: String, _ expanded: Bool) { groupExpansion[id] = expanded }
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
+        issueBranchNaming = defaults.data(forKey: "issueBranchNaming")
+            .flatMap { try? PropertyListDecoder().decode(IssueBranchNaming.self, from: $0) } ?? IssueBranchNaming()
+        branchIssues = defaults.data(forKey: "branchIssues")
+            .flatMap { try? PropertyListDecoder().decode([String: [String: BranchIssue]].self, from: $0) } ?? [:]
         self.defaults = defaults
         commitSettings = defaults.data(forKey: "commitSettings")
             .flatMap { try? PropertyListDecoder().decode(CommitSettings.self, from: $0) } ?? CommitSettings()

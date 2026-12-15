@@ -4,6 +4,44 @@ import Testing
 
 @Suite(.serialized)
 struct BranchTests {
+    @Test @MainActor func issueBranchNamingCreationAndAssociation() async throws {
+        let r = try OperationRemote()
+        let git = BranchIntelligence(git: r.client)
+        var naming = IssueBranchNaming()
+        #expect(naming.name(number: 28, title: "München: folder? & path", labels: ["Bug"]) == "fix/28-munchen-folder-path")
+        #expect(naming.name(number: 29, title: "Create branches", labels: ["enhancement"]) == "feature/29-create-branches")
+        #expect(naming.name(number: 35, title: "Install", labels: ["documentation"]) == "docs/35-install")
+        naming.defaultPrefix = "task"
+        naming.template = "work/{number}/{prefix}-{slug}"
+        let name = try #require(naming.name(number: 29, title: String(repeating: "Long title! ", count: 150), labels: []))
+        #expect(name.hasPrefix("work/29/task-long-title"))
+        #expect(name.utf8.count < 95)
+        #expect(await git.isValidName(name, in: r.work.path))
+        #expect(await !git.isValidName("work/invalid..name", in: r.work.path))
+
+        let suite = "Lookout.IssueBranch." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+        preferences.issueBranchNaming = naming
+        let issue = try #require(BranchIssue(repository: "studio/example", number: 29))
+        try r.fixture.write("untouched", "draft.txt", in: r.work)
+        var request = BranchRequest(.create, name: name)
+        request.start = "refs/remotes/server/trunk"
+        let plan = try await r.plan(request)
+        let result = await r.service.execute(plan, in: r.repository, createdBranch: { branch in
+            await preferences.associate(issue, with: r.repository, branch: branch)
+        })
+        #expect(result.state == .succeeded)
+        #expect(try await r.status().tree?.branch == "trunk")
+        #expect(try String(contentsOf: r.work.appendingPathComponent("draft.txt"), encoding: .utf8) == "untouched")
+        try await r.reject(request)
+        let reloaded = Preferences(defaults: defaults)
+        #expect(reloaded.issueBranchNaming == naming)
+        #expect(reloaded.issue(for: r.repository, branch: name)?.reference == "Refs studio/example#29")
+        #expect(reloaded.issue(for: r.repository, branch: "trunk") == nil)
+    }
+
     @Test func classifiesUnpublishedBranchesAndReconcilesPublication() async throws {
         let r = try OperationRemote()
         func group(_ repository: Repository, filter: RepositoryFilter = .all) -> String? {

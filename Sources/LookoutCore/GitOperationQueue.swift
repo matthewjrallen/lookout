@@ -331,7 +331,7 @@ public final class GitOperationQueue {
 
 extension GitOperationQueue {
     @discardableResult
-    public func confirm(_ plan: BranchPlan) -> Bool {
+    public func confirm(_ plan: BranchPlan, issue: BranchIssue? = nil) -> Bool {
         guard !isBusy, let repository = monitor.operationRepository(plan.target),
               preferences.branches.rules(repository) == plan.rules else { return false }
         let id = UUID()
@@ -355,8 +355,13 @@ extension GitOperationQueue {
                     await self.stillEligible(plan, repository: repository)
                 }, saved: { hash in
                     await self.recordSavedStash(hash)
+                }, createdBranch: { branch in
+                    await self.preferences.associate(issue, with: repository, branch: branch)
                 })
                 let updated = await monitor.finishOperation(target, result: result, service: service)
+                if plan.action == .deleteBranch, result.state == .succeeded {
+                    preferences.associate(nil, with: repository, branch: plan.request.name)
+                }
                 finish(record.id, result: result, after: updated?.remote.divergence)
             }
             await service.git.operationLocks.release(directory)

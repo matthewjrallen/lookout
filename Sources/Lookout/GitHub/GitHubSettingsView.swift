@@ -35,6 +35,7 @@ struct GitHubSettingsView: View {
                         ForEach(GHSection.pulls.filters, id: \.self) { Text($0) }
                     }.onChange(of: store.settings.pulls) { store.settings.filters[GHSection.pulls.rawValue] = nil }
                 }
+                IssueBranchNamingSettings(preferences: store.preferences)
                 alerts
                 Section("Codex prompts") {
                     Toggle("Include comments by default", isOn: $store.settings.comments)

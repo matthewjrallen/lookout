@@ -66,6 +66,15 @@ struct CommitComposer: View {
                         .help("Aim for a summary of about 50 characters.")
                 }
             }
+            if let issue = preferences.issue(for: repository, branch: branch) {
+                HStack {
+                    LocalIssueLink(issue: issue).lineLimit(1)
+                    Button("Insert Issue Reference") {
+                        let current = draft.wrappedValue.details
+                        draft.details.wrappedValue = current.isEmpty ? issue.reference : current + "\n\n" + issue.reference
+                    }.disabled(disabled || draft.wrappedValue.details.contains(issue.reference))
+                }.font(.caption)
+            }
             TextEditor(text: draft.details)
                 .font(.body)
                 .border(.quaternary)

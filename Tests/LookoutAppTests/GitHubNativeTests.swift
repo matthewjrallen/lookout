@@ -106,6 +106,8 @@ struct GitHubNativeTests {
         #expect(LookoutNativeCapture.text(window).localizedCaseInsensitiveContains("issues"))
         let repo = GitHubFixture.repository
         let issue = try #require(store.feeds[repo]?[.issues]?.items.first)
+        #expect(IssueBranchSource.matches(repo, in: monitor.repositories).map(\.name) == ["Atlas", "Atlas Clone"])
+        #expect(IssueBranchSource.matches("studio/missing", in: monitor.repositories).isEmpty)
         let pull = try #require(store.feeds[repo]?[.pulls]?.items.first)
         let run = try #require(store.feeds[repo]?[.runs]?.items.first)
         store.open(nil, .issues, item: issue)
@@ -128,6 +130,14 @@ struct GitHubNativeTests {
         try await capture("issues-after")
         store.open(repo, .issues, item: issue)
         try await capture("issue-detail-after")
+        #expect(LookoutNativeCapture.text(window).contains("Create Branch from Issue"))
+        store.issueBranchItem = issue
+        try await Task.sleep(for: .milliseconds(750))
+        let branchSheet = try #require(window.attachedSheet)
+        #expect(LookoutNativeCapture.text(branchSheet).contains("Local working directory"))
+        try LookoutNativeCapture.write(branchSheet, named: "issue-branch-working-tree", version: "0.7.0")
+        store.issueBranchItem = nil
+        try await Task.sleep(for: .milliseconds(450))
         prefs.appearance.family = .emberCoast
         prefs.appearance.mode = .light
         func dismiss() async throws {
