@@ -239,6 +239,28 @@ struct SettingsView: View {
                 Text("Lookout runs pulls and pushes one at a time. Every pull and push requires approval.")
                     .foregroundStyle(.secondary)
             }
+            Section("Commits & Working Tree") {
+                Picker("Default message format", selection: $preferences.commitSettings.conventional) {
+                    Text("Standard").tag(false)
+                    Text("Conventional Commits").tag(true)
+                }
+                Picker("Command–Return action", selection: $preferences.commitSettings.prefersCommitAndPush) {
+                    Text("Review Commit").tag(false)
+                    Text("Review Commit & Push").tag(true)
+                }
+                Toggle("Show summary character count", isOn: $preferences.commitSettings.showsCharacterCount)
+                Toggle("Remember unfinished drafts after restart", isOn: $preferences.commitSettings.remembersDrafts)
+                Toggle("Offer the configured Git repository template", isOn: $preferences.commitSettings.usesRepositoryTemplate)
+                Toggle("Show untracked files in Changes", isOn: $preferences.commitSettings.showsUntracked)
+                Toggle("Confirm bulk staging and unstaging", isOn: $preferences.commitSettings.confirmsBulkStaging)
+                    .help("Stage All always shows its file list for approval.")
+                Toggle("Show filename-based sensitive-file warnings", isOn: $preferences.commitSettings.warnsAboutSensitivePaths)
+                Toggle("Show effective author in commit review", isOn: $preferences.commitSettings.showsAuthor)
+                Toggle("Show configured signing in commit review", isOn: $preferences.commitSettings.showsSigning)
+                Toggle("Wrap diff lines", isOn: $preferences.diffOptions.wraps)
+                Text("Every commit requires review. Commit & Push also asks you to confirm the outgoing commits.")
+                    .foregroundStyle(.secondary)
+            }
             Section("Local Operation History") {
                 Picker("Keep history for", selection: $preferences.gitOperations.historyDays) {
                     ForEach([7, 30, 90], id: \.self) { days in Text("\(days) days").tag(days) }

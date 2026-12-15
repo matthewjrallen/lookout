@@ -23,8 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     private let git = GitClient()
     private lazy var monitor = Monitor(preferences: preferences, checker: git)
-    private lazy var gitOperations = GitOperationQueue(monitor: monitor, service: GitOperationService(git: git),
-                                                       preferences: preferences)
+    private lazy var gitOperations: GitOperationQueue = {
+        let queue = GitOperationQueue(monitor: monitor, service: GitOperationService(git: git), preferences: preferences)
+        queue.didPush = { [weak self] repository in
+            guard let self, github.name(repository) != nil else { return }
+            github.refresh(manual: false)
+        }
+        return queue
+    }()
     private let gitWindow = GitOperationsWindow()
     private lazy var updates = Updates(preferences: preferences)
     private let login = LoginRegistration()
@@ -129,6 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.inspectors.editWebsites(for: repository)
             },
             inspect: { [weak self] in self?.inspect($0) },
+            commitChanges: { [weak self] repository in
+                self?.popoverPresentation.closeForWindowPresentation()
+                self?.inspectors.showChanges(repository)
+            },
             gitOperations: gitOperations,
             performGitAction: { [weak self] in self?.requestGitAction($0, repository: $1) },
             showGitOperations: { [weak self] history in self?.showGitOperations(history ? .history : .activity) },

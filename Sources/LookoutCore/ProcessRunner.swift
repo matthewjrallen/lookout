@@ -14,14 +14,14 @@ enum ProcessRunner {
     static func run(
         _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval,
         literalPaths: [Data] = [], outputLimit: Int = 64 * 1024 * 1024,
-        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil
+        consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)? = nil, input: Data? = nil
     ) async -> CommandResult {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     continuation.resume(returning: execute(
-                        executable, arguments, environment, timeout, cancelled, literalPaths, outputLimit, consumeOutput
+                        executable, arguments, environment, timeout, cancelled, literalPaths, outputLimit, consumeOutput, input
                     ))
                 }
             }
@@ -33,7 +33,7 @@ enum ProcessRunner {
     private static func execute(
         _ executable: String, _ arguments: [String], _ environment: [String: String], _ timeout: TimeInterval,
         _ cancelled: OSAllocatedUnfairLock<Bool>, _ literalPaths: [Data], _ outputLimit: Int,
-        _ consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)?
+        _ consumeOutput: (@Sendable (ArraySlice<UInt8>) -> Void)?, _ input: Data?
     ) -> CommandResult {
         let failure = CommandResult(code: -1, output: Data(), error: Data(), expired: false)
         guard !cancelled.withLock({ $0 }) else { return failure }
@@ -50,7 +50,19 @@ enum ProcessRunner {
         guard posix_spawnattr_init(&attributes) == 0 else { return failure }
         defer { posix_spawnattr_destroy(&attributes) }
 
-        guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
+        var inputFile: UnsafeMutablePointer<FILE>?
+        defer { if let inputFile { fclose(inputFile) } }
+        if let input {
+            guard let file = tmpfile() else { return failure }
+            inputFile = file
+            let written = input.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, file) }
+            guard written == input.count, fflush(file) == 0, fseek(file, 0, SEEK_SET) == 0,
+                  posix_spawn_file_actions_adddup2(&actions, fileno(file), STDIN_FILENO) == 0 else { return failure }
+        } else {
+            guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0
+            else { return failure }
+        }
+        guard
               posix_spawn_file_actions_adddup2(&actions, outputWriter, STDOUT_FILENO) == 0,
               posix_spawn_file_actions_adddup2(&actions, errorWriter, STDERR_FILENO) == 0,
               posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0,

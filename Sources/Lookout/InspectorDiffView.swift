@@ -13,12 +13,14 @@ struct InspectorPatchView: View {
         let context: Int
         let ignoresWhitespace: Bool
         let reload: Int
+        let checkedAt: Date?
     }
 
     let source: Source
     let options: DiffOptions
     let reload: Int
     var checkedAt: Date?
+    var reloadsOnCheck = false
     var heading: String?
     var notice: String?
     let load: () async throws -> InspectionDiff
@@ -32,7 +34,8 @@ struct InspectorPatchView: View {
 
     var body: some View {
         let request = Request(source: source, context: options.context,
-                              ignoresWhitespace: options.ignoresWhitespace, reload: reload)
+                              ignoresWhitespace: options.ignoresWhitespace, reload: reload,
+                              checkedAt: reloadsOnCheck ? checkedAt : nil)
         VStack(spacing: 0) {
             if let heading {
                 HStack {
@@ -40,6 +43,13 @@ struct InspectorPatchView: View {
                     Spacer()
                     if loadedRequest == request, let patch, !patch.text.isEmpty, patch.lines.count > 0,
                        !(patch.containsBinary && patch.isPreview) {
+                        if !patch.containsBinary {
+                            let added = patch.lines.lazy.filter { $0.kind == .addition }.count
+                            let removed = patch.lines.lazy.filter { $0.kind == .deletion }.count
+                            Text("+\(added) −\(removed)").font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("\(added) displayed additions, \(removed) displayed deletions")
+                        }
                         let title = patch.isTruncated || patch.isPreview ? "Copy Displayed Preview" : "Copy Diff"
                         Button(title) { copy(patch.text, "Diff text copied") }
                     }

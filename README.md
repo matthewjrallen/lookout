@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.6.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.6.5 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -380,15 +380,27 @@ Bring GitHub project activity into Lookout while keeping core Git monitoring pro
 
 ### 0.6.5 — Commit and working tree management
 
-- [ ] Stage individual files.
-- [ ] Unstage individual files.
-- [ ] Stage all eligible changes.
-- [ ] Review staged and unstaged diffs.
-- [ ] Create commits.
-- [ ] Commit and push with confirmation.
-- [ ] Support appropriate commit message templates.
-- [ ] Respect Git hooks and signing preferences.
+Open **Commit Changes…** from a repository’s expanded **More** menu. The same Inspector works from the menu bar and standalone window. Resize the file list, unified diff and commit editor. A partly staged file appears in both lists, with a separate diff for each side.
+
+Use the plus and minus controls or select multiple files with Shift or Command. **Stage All** previews the exact eligible paths, including untracked files. Ignored files stay out, and filenames that commonly hold secrets start unchecked. This filename check does not inspect contents. **Unstage All** changes the index and preserves the working tree. An unstaged move that Git reports as a deletion and a new file requires selecting both paths. A staged rename shows both paths in one row.
+
+Enter a summary and optional description. Drafts are scoped to the repository and branch and can be copied, cleared or restored. **Templates** offers Standard, Conventional Commits, recent messages and the repository’s configured Git template. GitHub issues can be inserted as non-closing references such as `Refs #22`. Local staging and commits work without GitHub.
+
+**Commit** shows the staged files, effective author and configured signing before it runs Git. It preserves the repository’s hooks and signing configuration. Hooks may change files or the index. Lookout reports a different committed tree and stops the combined push workflow. If a signer needs an interactive terminal, open the preferred terminal from the operation result. Detached HEAD, conflicts and in-progress merge, rebase, cherry-pick, revert or bisect states block ordinary commits. Initial commits are supported on an unborn branch.
+
+**Commit & Push** creates the local commit and then asks for separate approval of the exact outgoing range. The range can include earlier unpushed commits. With no upstream, use **Publish Branch** to review a destination. If a push fails, the commit remains in local history and can be retried through Push. Operation History records the two outcomes.
+
+- [x] Stage individual files.
+- [x] Unstage individual files.
+- [x] Stage all eligible changes.
+- [x] Review staged and unstaged diffs.
+- [x] Create commits.
+- [x] Commit and push with confirmation.
+- [x] Support appropriate commit message templates.
+- [x] Respect Git hooks and signing preferences.
 - [ ] Consider safely amending unpublished commits.
+
+Partial staging and amendment are deferred. Git publication history may be incomplete even when a local branch is ahead of its upstream.
 
 ### 0.7.0 — Personalisation and organisation
 

@@ -29,6 +29,8 @@ public struct GitOperationRecord: Identifiable, Codable, Equatable, Sendable {
     public var repositoryID: String?
     public var startedAt: Date?
     public var completedAt: Date?
+    public var affectedFileCount: Int?
+    public var relatedCommitOperation: UUID?
 
     public var duration: TimeInterval? {
         guard let startedAt, let completedAt else { return nil }
@@ -49,8 +51,12 @@ public struct GitOperationPreview: Sendable {
     public let requestedCount: Int
     public var candidates: [GitOperationCandidate]
     public var isPreparing: Bool
+    var approvedPush: GitOperationTarget?
+    var expectedCommit: String?
+    var relatedCommitOperation: UUID?
 
     public var title: String { action.rawValue + (isBulk ? " All" : "") }
+    public var followsCommit: Bool { relatedCommitOperation != nil }
 }
 
 public struct GitOperationBatch: Sendable {
@@ -72,8 +78,11 @@ public final class GitOperationQueue {
     public private(set) var preview: GitOperationPreview?
     public private(set) var batch: GitOperationBatch?
     public private(set) var history: [GitOperationRecord] = []
+    public private(set) var workingTreeOutput: String?
+    public private(set) var workingTreeOutputRecord: UUID?
     public var isBusy: Bool { preview != nil || batch?.isRunning == true }
 
+    public var didPush: ((Repository) -> Void)?
     private let monitor: Monitor
     public let service: GitOperationService
     public let intelligence: BranchIntelligence
@@ -113,7 +122,7 @@ public final class GitOperationQueue {
     }
 
     public func request(_ action: GitAction, repository: Repository? = nil, remote: String? = nil) {
-        guard GitAction.quick.contains(action), preview == nil, batch?.isRunning != true else { return }
+        guard GitAction.quick.contains(action), !isBusy else { return }
         let repositories = repository.map { [$0] } ?? monitor.repositories
         let request = GitOperationPreview(id: UUID(), action: action, isBulk: repository == nil,
                                           requestedCount: repositories.count, candidates: [], isPreparing: true)
@@ -191,6 +200,11 @@ public final class GitOperationQueue {
                     guard !Task.isCancelled, let (index, repository) = remaining.next() else { return }
                     group.addTask {
                         let report = await service.preflight(repository, action: request.action, bulk: request.isBulk, remote: remote)
+                        if let approved = request.approvedPush, let commit = request.expectedCommit, let fresh = report.target,
+                           !service.commitPushMatches(fresh, approved: approved, commit: commit) {
+                            return (index, GitOperationCandidate(repository: repository, eligibility: .skipped(
+                                "The destination, remote commit or local branch changed. Review a new Push action for the local commit.")))
+                        }
                         return (index, GitOperationCandidate(repository: repository, eligibility: report))
                     }
                 }
@@ -236,7 +250,7 @@ public final class GitOperationQueue {
                 destination: target?.destination, destinationBranch: target?.destinationBranch, before: target?.divergence,
                 state: isSelected ? .queued : .skipped,
                 message: isSelected ? "Waiting to start." : candidate.eligibility.explanation ?? "Deselected before confirmation.",
-                completedAt: isSelected ? nil : now
+                completedAt: isSelected ? nil : now, relatedCommitOperation: request.relatedCommitOperation
             )
         }
         batch = GitOperationBatch(id: request.id, action: request.action, isBulk: request.isBulk,
@@ -279,6 +293,7 @@ public final class GitOperationQueue {
                 finish(entry.id, result: result, after: updated?.remote.divergence)
                 await service.git.operationLocks.release(directory)
                 if result.needsRemoteRefresh { monitor.refreshAfterOperation(target) }
+                if entry.action == .push, result.state == .succeeded, let updated { didPush?(updated) }
                 return
             } else {
                 finish(entry.id, result: .init(state: .skipped, message: "The repository is paused, excluded or unavailable."))
@@ -297,6 +312,12 @@ public final class GitOperationQueue {
         record.completedAt = Date()
         batch?.entries[index] = record
         history.append(record)
+        if let related = record.relatedCommitOperation, let index = history.firstIndex(where: { $0.id == related }) {
+            history[index].state = result.state == .succeeded ? .succeeded : .partial
+            history[index].message = result.state == .succeeded
+                ? "Created and pushed the reviewed commit."
+                : "The local commit remains available. The push did not complete. Review the push result before retrying."
+        }
         pruneHistory()
     }
 
@@ -358,5 +379,67 @@ extension GitOperationQueue {
         batch?.entries[0].message = "Stash saved. Rechecking the switch."
         history.append(saved)
         pruneHistory()
+    }
+}
+
+extension GitOperationQueue {
+    @discardableResult
+    public func confirm(_ plan: WorkingTreePlan, including approved: Set<InspectedFile.ID>,
+                        showPushReview: @escaping @MainActor () -> Void = {}) -> Bool {
+        let target = plan.target
+        guard !isBusy, let repository = monitor.operationRepository(target) else { return false }
+        let files = plan.files.filter { approved.contains($0.id) }
+        guard !files.isEmpty, plan.draft == nil || files == plan.files else { return false }
+        let id = UUID()
+        let record = GitOperationRecord(id: UUID(), batchID: id, isBulk: false, action: plan.action, path: target.path,
+            name: target.name, branch: target.branch, destination: plan.pushTarget?.destination,
+            destinationBranch: plan.pushTarget?.destinationBranch, before: target.divergence, state: .queued,
+            message: "Waiting to start.", repositoryID: repository.notificationID, affectedFileCount: files.count)
+        batch = GitOperationBatch(id: id, action: plan.action, isBulk: false, selectedCount: 1, entries: [record])
+        workingTreeOutput = nil
+        workingTreeOutputRecord = nil
+        saveJournal()
+        Task {
+            let directory = target.layout.commonDirectory
+            await service.git.operationLocks.acquire(directory)
+            if batch?.cancellationRequested != false {
+                await service.git.operationLocks.release(directory)
+                batch?.isRunning = false
+                return
+            }
+            batch?.entries[0].state = .running
+            batch?.entries[0].startedAt = Date()
+            batch?.entries[0].message = "Rechecking the confirmed changes."
+            saveJournal()
+            monitor.beginOperation(target)
+            var result = await service.execute(plan, files: files, in: repository) {
+                await self.monitor.operationRepository(target) != nil
+            }
+            if let draft = plan.draft, let branch = target.branch, result.objectID != nil,
+               [.succeeded, .partial].contains(result.state),
+               preferences.commitDraft(for: repository, branch: branch) == draft {
+                preferences.saveCommitDraft(CommitDraft(), for: repository, branch: branch)
+            }
+            let updated = await monitor.finishOperation(target, result: result, service: service)
+            await service.git.operationLocks.release(directory)
+            let canReviewPush = result.reviewedCommitVerified && plan.pushTarget != nil && updated != nil
+            if plan.pushes, result.reviewedCommitVerified {
+                result = .init(state: .partial, message: result.message + (plan.needsPublication
+                    ? " Use Publish Branch to choose a destination." : " Push requires a separate review."),
+                    objectID: result.objectID, terminalOutput: result.terminalOutput, reviewedCommitVerified: true)
+            }
+            workingTreeOutput = result.state == .succeeded ? nil : result.terminalOutput
+            workingTreeOutputRecord = workingTreeOutput == nil ? nil : record.id
+            finish(record.id, result: result, after: updated?.remote.divergence)
+            batch?.isRunning = false
+            if canReviewPush, let updated, let approvedPush = plan.pushTarget, let commit = result.objectID {
+                let request = GitOperationPreview(id: UUID(), action: .push, isBulk: false, requestedCount: 1,
+                    candidates: [], isPreparing: true, approvedPush: approvedPush, expectedCommit: commit,
+                    relatedCommitOperation: record.id)
+                prepare(request, repositories: [updated], remote: nil)
+                showPushReview()
+            }
+        }
+        return true
     }
 }

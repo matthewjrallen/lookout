@@ -4,6 +4,40 @@ import Testing
 
 @MainActor
 struct GitOperationQueueTests {
+    @Test func commitAndPushKeepsSeparateApprovalsAndHistory() async throws {
+        let remote = try OperationRemote()
+        try remote.fixture.write("staged", "initial", in: remote.work)
+        try remote.fixture.run(remote.work, "add", "initial")
+        try remote.fixture.write("still private", "initial", in: remote.work)
+        let context = try OperationMonitor(paths: [remote.work])
+        defer { context.stop() }
+        try await context.ready(count: 1)
+        let repo = try #require(context.monitor.repositories.first)
+        let original = try remote.ref("HEAD", in: remote.bare)
+        let draft = CommitDraft(message: "Review queue\n\nPrivate message")
+        context.preferences.saveCommitDraft(draft, for: repo, branch: "trunk")
+        let plan = try await context.service.prepareCommit(repo, draft: draft, pushing: true)
+        #expect(context.queue.confirm(plan, including: Set(plan.files.map(\.id))))
+        let preview = try await context.awaitPreview()
+        #expect(preview.followsCommit)
+        #expect(try remote.ref("HEAD", in: remote.bare) == original)
+        #expect(context.preferences.commitDraft(for: repo, branch: "trunk") == CommitDraft())
+        #expect(context.queue.history.first?.affectedFileCount == 1)
+        #expect(context.queue.history.first?.state == .partial)
+        let commit = try #require(context.queue.history.first?.objectID)
+        let destination = try #require(preview.candidates.first?.eligibility.target)
+        #expect(destination.divergence?.ahead == 1)
+        context.queue.confirm(selected: [repo.path], acceptsDefaultBranch: true)
+        let batch = try await context.awaitBatch()
+        #expect(batch.entries.first?.state == .succeeded)
+        #expect(try remote.ref("HEAD", in: remote.bare) == commit)
+        #expect(context.queue.history.map(\.action) == [.push, .commitPush])
+        #expect(context.queue.history.allSatisfy { $0.state == .succeeded })
+        #expect(context.queue.history.allSatisfy { !$0.message.contains(draft.details) })
+        #expect(context.monitor.repositories.first?.tree?.unstaged == 1)
+        #expect(context.monitor.summary.attention == 1)
+    }
+
     @Test func stashSwitchReconcilesAndRecordsBothSteps() async throws {
         let remote = try OperationRemote()
         try remote.fixture.run(remote.work, "branch", "elsewhere")
