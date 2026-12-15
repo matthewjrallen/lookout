@@ -36,6 +36,10 @@ struct RepositoryStatusTests {
         preferences.add([fixture])
         let monitor = Monitor(preferences: preferences)
         let applications = DeveloperApplications()
+        let queue = GitOperationQueue(monitor: monitor, service: GitOperationService(git: GitClient()),
+                                      preferences: preferences, defaults: defaults)
+        let branches = BranchWindows(monitor: monitor, preferences: preferences, queue: queue,
+                                    applications: applications, handoff: {}, inspect: { _ in }, activity: {})
         let inspector = InspectorWindows(monitor: monitor, preferences: preferences, applications: applications, frameName: suite)
         monitor.start()
         defer { monitor.willSleep() }
@@ -50,7 +54,8 @@ struct RepositoryStatusTests {
         window.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             PopoverView(monitor: monitor, updates: Updates(preferences: preferences), preferences: preferences,
                         applications: applications, keyboard: keyboard, dismiss: {}, addFolder: {},
-                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { keyboardSelection = $0.name })
+                        settings: {}, about: {}, editWebsites: { _ in }, inspect: { keyboardSelection = $0.name },
+                        branches: branches)
         })
         defer { window.close() }
         let inspectorWindow = inspector.present(initial)
@@ -97,6 +102,18 @@ struct RepositoryStatusTests {
         try LookoutNativeCapture.write(window, named: "unpublished-branch", version: "0.7.0")
 
         let current = try #require(monitor.repositories.first { $0.id == initial.id })
+        let issue = try #require(BranchIssue(repository: "studio/atlas", number: 29))
+        let review = branches.show(.issue(.init(issue: issue, title: "Organise local projects",
+                                               labels: ["enhancement"], defaultBranch: "main")), current)
+        defer { if review.isVisible { review.close() } }
+        let reviewView = try #require(review.contentView)
+        _ = try await waitForText(in: reviewView) {
+            $0.contains("Create Branch from Issue") && $0.contains("feature/29-organise-local-projects")
+                && $0.contains("refs/heads/main")
+        }
+        try LookoutNativeCapture.write(review, named: "create-branch-from-issue", version: "0.7.0")
+        review.close()
+        window.makeKeyAndOrderFront(nil)
         let group = RepositoryGroupDefinition(name: "Client Projects")
         let tag = RepositoryTag(name: "Swift")
         #expect(preferences.saveGroup(group))

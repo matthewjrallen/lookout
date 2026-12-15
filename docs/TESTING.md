@@ -354,3 +354,15 @@ The existing `LOOKOUT_BENCHMARK=1 scripts/test.sh --filter benchmarkInspectorLoa
 | ---: | ---: | ---: | ---: | ---: |
 | 5 | 27 | 19.8 ms | 12.8 ms | 19.1 ms |
 | 1,201 | 8,000 | 21.2 ms | 13.0 ms | 35.3 ms |
+
+## Personalisation and organisation in 0.7.0
+
+Run `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel` in a logged-in macOS session. Verify that both test targets finish. If the native runner exits during a window suite, run `GitOperationsWindowTests`, the other AppKit window suites and `GitHubNativeTests` separately. The combined review run completed 122 core test results. An OCR read of “Pull All” as “Pull AII” caused a native assertion failure. The split Git operation and other AppKit window suites passed after the OCR helper accepted that spelling.
+
+- Branch fixtures cover external creation, no remote, no upstream, a remote-confirmed absence, overlapping working-tree conditions and publication. The deleted-ref check verifies the bare remote with an exact query and exercises the missing-ref fetch diagnostic separately.
+- Issue fixtures cover naming and Git validation, duplicate names, creating from a remote-tracking ref with a dirty tree, persisting a local association and rendering the working-directory picker and review window.
+- Organisation fixtures cover persisted names, icons, accents, group and tag changes, tag matching and priority, plus all three display modes. The optional `benchmarksLargeOrganisedCollection` test measured a 43.6 ms median for search, filter, grouping and sorting of 2,000 repositories, 30 groups and 55 tags on Apple Silicon. It measures list projection before SwiftUI rendering.
+- Scheduling fixtures cover inherited intervals, per-repository overrides, pause and wake. Archive tests use disposable preference suites and check category selection, credential exclusion, ambiguous remotes, malformed records, unsafe images and recovery.
+- The local DMG mounted and passed its checksum and strict signature checks. The enclosed app included arm64 and x86_64 slices and macOS 14 minimum metadata. A separately signed copy launched with an isolated 0.6.5 profile, retained its monitored folders, grouping, monitoring interval, menu bar count preference, independent themes, presentation mode and Sparkle channel, and displayed the fixture repository in the standalone window.
+
+The local DMG is ad-hoc signed and unnotarised. Packaged menu bar interaction, physical drag and drop, VoiceOver, an Intel or macOS 14 runtime launch, and an end-to-end signed Sparkle upgrade remain manual verification. The reviewed 0.7.0 app retains the production feed settings, verification key and embedded Sparkle version.

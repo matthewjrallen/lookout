@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.7.0
+
+- Give unpublished branches, unconfigured upstreams, missing upstreams and repositories without remotes distinct Git status groups. Preserve overlapping working-tree warnings.
+- Create a local branch from a GitHub issue with an editable Git-validated name and explicit working-tree and starting-ref selection. Keep a local issue association and offer a non-closing commit or pull request reference.
+- Personalise repository names, SF Symbols, imported image icons and accent colours.
+- Organise repositories with ordered groups and Lookout tags, combined filters, broader search, custom sorting and Compact, Standard and Expanded layouts.
+- Set per-repository local fallback and Git fetch intervals and choose accessible status colours, labels and symbols.
+- Transfer selected preferences with versioned JSON, reviewed repository matching and a local recovery snapshot.
+
 ## 0.6.5
 
 - Stage and unstage selected files from the Repository Inspector, including mixed changes and unborn branches.
