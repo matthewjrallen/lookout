@@ -98,6 +98,14 @@ final class GitHubStore {
         repository.githubName(chosen: settings.remotes[repository.notificationID])
     }
     var names: [String] { Array(Set(repositories.compactMap(name))).sorted() }
+    func displayLabel(for name: String) -> String {
+        let matches = repositories.filter { self.name($0) == name }
+        if matches.count == 1, let repository = matches.first,
+           let customName = preferences.personalisation(for: repository).customName {
+            return customName + " · " + name
+        }
+        return name
+    }
     var scopeNames: [String] {
         if settings.scope == "Favourites" {
             let paths = Set(preferences.favourites.map(\.path))

@@ -79,6 +79,23 @@ public final class Preferences {
     public var issueBranchNaming: IssueBranchNaming {
         didSet { defaults.set(try? PropertyListEncoder().encode(issueBranchNaming), forKey: "issueBranchNaming") }
     }
+    public private(set) var personalisations: [String: RepositoryPersonalisation] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(personalisations), forKey: "repositoryPersonalisation") }
+    }
+
+    public func personalisation(for repository: Repository) -> RepositoryPersonalisation {
+        personalisations[repository.notificationID] ?? .init()
+    }
+
+    public func displayName(for repository: Repository) -> String {
+        personalisation(for: repository).customName ?? repository.name
+    }
+
+    public func setPersonalisation(_ value: RepositoryPersonalisation, for repository: Repository) {
+        var value = value
+        value.name = value.customName ?? ""
+        personalisations[repository.notificationID] = value == .init() ? nil : value
+    }
     public private(set) var branchIssues: [String: [String: BranchIssue]] {
         didSet { defaults.set(try? PropertyListEncoder().encode(branchIssues), forKey: "branchIssues") }
     }
@@ -184,6 +201,8 @@ public final class Preferences {
     public func setGroupExpanded(_ id: String, _ expanded: Bool) { groupExpansion[id] = expanded }
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
+        personalisations = defaults.data(forKey: "repositoryPersonalisation")
+            .flatMap { try? PropertyListDecoder().decode([String: RepositoryPersonalisation].self, from: $0) } ?? [:]
         issueBranchNaming = defaults.data(forKey: "issueBranchNaming")
             .flatMap { try? PropertyListDecoder().decode(IssueBranchNaming.self, from: $0) } ?? IssueBranchNaming()
         branchIssues = defaults.data(forKey: "branchIssues")

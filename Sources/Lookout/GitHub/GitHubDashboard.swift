@@ -173,7 +173,7 @@ struct GitHubDashboard: View {
                     Text("Favourites").tag("Favourites")
                     Text("My activity").tag("Mine")
                     Divider()
-                    ForEach(store.names, id: \.self) { Text($0).tag(GitHubID.digest($0)) }
+                    ForEach(store.names, id: \.self) { Text(store.displayLabel(for: $0)).tag(GitHubID.digest($0)) }
                 }.labelsHidden().pickerStyle(.menu).frame(maxWidth: 240)
                 if section != .overview {
                     Picker("Filter", selection: Binding(get: { filter }, set: { store.settings.filters[section.rawValue] = $0 })) {

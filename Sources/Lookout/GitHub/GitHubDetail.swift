@@ -66,7 +66,7 @@ struct GitHubDetail: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(item.repo + " " + item.badge).font(.subheadline.bold())
+                Text(store.displayLabel(for: item.repo) + " " + item.badge).font(.subheadline.bold())
                 Spacer()
                 Text(item.phase).bold().padding(.horizontal, 10).padding(.vertical, 4)
                     .foregroundStyle(statusColour).background(statusColour.opacity(0.12), in: Capsule())

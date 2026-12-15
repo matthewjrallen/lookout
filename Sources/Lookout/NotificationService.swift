@@ -381,9 +381,13 @@ final class NotificationService {
         let showNames = !settings.hideRepositoryNames
         let ids = Set(alerts.map(\.repositoryID))
         let first = alerts[0]
+        let names = Dictionary(uniqueKeysWithValues: monitor.repositories.map {
+            ($0.notificationID, preferences.displayName(for: $0))
+        })
+        let firstName = names[first.repositoryID] ?? first.repositoryName
         let notification: LocalNotification
         if alerts.count == 1 {
-            let title = showNames ? "\(first.kind.title) — \(first.repositoryName)" : first.kind.title
+            let title = showNames ? "\(first.kind.title) — \(firstName)" : first.kind.title
             notification = LocalNotification(id: first.id, title: title, body: first.body(showBranch: showNames),
                                              repositoryID: first.repositoryID, target: .repository)
         } else {
@@ -391,7 +395,7 @@ final class NotificationService {
                 let count = alerts.filter { $0.kind == kind }.count
                 return count == 0 ? nil : "\(kind.title) · \(count)"
             }.joined(separator: "\n")
-            let title = ids.count == 1 && showNames ? "Repository activity — \(first.repositoryName)"
+            let title = ids.count == 1 && showNames ? "Repository activity — \(firstName)"
                 : "Lookout — Activity in \(ids.count) \(ids.count == 1 ? "repository" : "repositories")"
             notification = LocalNotification(id: ids.count == 1 ? first.repositoryID + ".activity" : "lookout.activity",
                                              title: title, body: body, repositoryID: ids.count == 1 ? first.repositoryID : nil,
@@ -406,7 +410,8 @@ final class NotificationService {
         }
         record(alerts.map { alert in
             NotificationHistoryEntry(date: date, kind: alert.kind, title: alert.kind.title, detail: alert.body(showBranch: false),
-                                     repositoryID: alert.repositoryID, repositoryName: alert.repositoryName, submitted: submitted)
+                                     repositoryID: alert.repositoryID,
+                                     repositoryName: names[alert.repositoryID] ?? alert.repositoryName, submitted: submitted)
         })
         scheduleSoon()
     }

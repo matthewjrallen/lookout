@@ -73,7 +73,8 @@ public struct RepositoryList {
 
     public init(repositories: [Repository], folders: [MonitoredFolder], favourites saved: [RepositoryPreference],
                 query: String, filter: RepositoryFilter, sort: RepositorySort, grouping: RepositoryGrouping,
-                visibility: CurrentRepositoryVisibility, separateFavourites: Bool) {
+                visibility: CurrentRepositoryVisibility, separateFavourites: Bool,
+                personalisations: [String: RepositoryPersonalisation] = [:]) {
         let identifiers = Set(saved.compactMap(\.identity))
         let savedPaths = Set(saved.filter { $0.identity == nil }.map(\.path))
         let allSavedPaths = Set(saved.map(\.path))
@@ -98,6 +99,7 @@ public struct RepositoryList {
             guard !search.isEmpty else { return true }
             var fields = [repository.name, repository.path, repository.tree?.branchLabel ?? "",
                           Self.statusGroup(repository).1, repository.remoteStatusLabel ?? ""]
+            if let name = personalisations[repository.notificationID]?.customName { fields.append(name) }
             fields += rootNames[repository.path] ?? []
             for remote in repository.remoteLinks {
                 fields.append(remote.name)
@@ -118,7 +120,10 @@ public struct RepositoryList {
         matchingCount = selected.count
 
         let reveal = filter == .current || filter == .favourites
-        let sorted = selected.sorted { Self.precedes($0, $1, sort: sort) }
+        let names = Dictionary(uniqueKeysWithValues: selected.map {
+            ($0.path, personalisations[$0.notificationID]?.customName ?? $0.name)
+        })
+        let sorted = selected.sorted { Self.precedes($0, $1, sort: sort, names: names) }
         var byID: [String: Group] = [:]
         var hidden = 0
         for repository in sorted {
@@ -174,7 +179,7 @@ public struct RepositoryList {
         return ("unknown", "Unavailable or Unknown")
     }
 
-    private static func precedes(_ left: Repository, _ right: Repository, sort: RepositorySort) -> Bool {
+    private static func precedes(_ left: Repository, _ right: Repository, sort: RepositorySort, names: [String: String]) -> Bool {
         switch sort {
         case .priority:
             let order = statusOrder
@@ -187,7 +192,7 @@ public struct RepositoryList {
             if lhs != rhs { return lhs > rhs }
         case .nameAscending, .nameDescending: break
         }
-        let order = left.name.localizedStandardCompare(right.name)
+        let order = (names[left.path] ?? left.name).localizedStandardCompare(names[right.path] ?? right.name)
         if order == .orderedSame { return left.path < right.path }
         return order == (sort == .nameDescending ? .orderedDescending : .orderedAscending)
     }

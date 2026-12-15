@@ -145,7 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             interaction: repositoryState, standalone: standalone, undock: { [weak self] in self?.undock() },
             notifications: notificationService,
             showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
-            showSummary: { [weak self] in self?.showSummary() }, branches: branches
+            showSummary: { [weak self] in self?.showSummary() }, branches: branches,
+            personalise: { [weak self] repository in
+                self?.popoverPresentation.closeForWindowPresentation()
+                self?.inspectors.personalise(repository)
+            }
         )
         return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view.environment(github) }
     }

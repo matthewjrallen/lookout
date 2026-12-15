@@ -27,6 +27,7 @@ struct PopoverView: View {
     var showNotificationHistory: () -> Void = {}
     var showSummary: () -> Void = {}
     var branches: BranchWindows? = nil
+    var personalise: ((Repository) -> Void)? = nil
 
     @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
@@ -65,7 +66,8 @@ struct PopoverView: View {
         let list = RepositoryList(
             repositories: monitor.repositories, folders: monitor.folders, favourites: preferences.favourites,
             query: interaction.query, filter: interaction.filter, sort: preferences.repositorySort, grouping: preferences.repositoryGrouping,
-            visibility: interaction.revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites
+            visibility: interaction.revealCurrent ? .show : preferences.currentVisibility, separateFavourites: preferences.separateFavourites,
+            personalisations: preferences.personalisations
         )
         let visible = list.groups.filter { preferences.isGroupExpanded($0.id) }.flatMap(\.repositories)
         return VStack(spacing: 0) {
@@ -358,7 +360,7 @@ struct PopoverView: View {
             HStack(spacing: 4) {
                 RepositoryRow(repository: repository, favourite: favourite, expanded: expanded,
                               branches: preferences.branches.selectors ? branches : nil,
-                              counts: preferences.branches.showCounts) {
+                              counts: preferences.branches.showCounts, appearance: preferences.personalisation(for: repository)) {
                     interaction.focusedRepository = repository.id
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                         interaction.expandedRepository = expanded ? nil : repository.id
@@ -373,7 +375,7 @@ struct PopoverView: View {
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .help("Inspect Repository (⌘I)")
-                .accessibilityLabel("Inspect \(repository.name)")
+                .accessibilityLabel("Inspect \(preferences.displayName(for: repository))")
                 if let branches, repository.offersPublish, preferences.gitOperations.showsContextualActions {
                     Button { branches.show(.review(.init(.publish)), repository) } label: {
                         Image(systemName: "arrow.up.circle").foregroundStyle(palette.git(.outgoing))
@@ -545,6 +547,9 @@ struct PopoverView: View {
         Divider()
         clipboardActions(repository)
         Divider()
+        if let personalise {
+            Button("Personalise Repository…", systemImage: "paintbrush") { personalise(repository) }
+        }
         Button("Refresh Repository") { monitor.refresh(repository) }
             .disabled(repository.isPaused || !canOpen(repository))
         Button(favourite ? "Unpin Repository" : "Pin Repository") { preferences.setFavourite(repository, !favourite) }
@@ -735,6 +740,7 @@ private struct RepositoryRow: View {
     let expanded: Bool
     let branches: BranchWindows?
     let counts: Bool
+    let appearance: RepositoryPersonalisation
     let toggle: () -> Void
     @ViewState<Bool> private var selecting = false
     @Environment(\.themePalette) private var palette
@@ -802,6 +808,7 @@ private struct RepositoryRow: View {
 
     private var titleLine: some View {
         HStack(spacing: 7) {
+            RepositoryIdentityIcon(path: repository.path, appearance: appearance)
             if favourite {
                 typeIndicator("Favourite", icon: "pin.fill", colour: palette.isNative ? palette.secondaryText : palette.accent)
             }
@@ -814,7 +821,7 @@ private struct RepositoryRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.caption2.bold()).accessibilityHidden(true)
-                    Text(repository.name)
+                    Text(appearance.customName ?? repository.name)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1).truncationMode(.tail)
                 }

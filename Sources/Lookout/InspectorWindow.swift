@@ -75,6 +75,21 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
         parent.beginSheet(sheet)
     }
 
+    func personalise(_ repository: Repository) {
+        let parent = present(repository)
+        guard parent.attachedSheet == nil else { return }
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        sheet.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
+            RepositoryAppearanceEditor(repository: repository, preferences: preferences, close: { [weak self, weak parent, weak sheet] in
+                if let sheet {
+                    parent?.endSheet(sheet)
+                    if let self { parent?.title = self.preferences.displayName(for: repository) + " — Repository Inspector" }
+                }
+            })
+        })
+        parent.beginSheet(sheet)
+    }
+
     private func makeWindow(_ repository: Repository) -> NSWindow {
         let navigation = InspectorNavigation()
         self.navigation[repository.path] = navigation
@@ -82,12 +97,13 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
                                  applications: applications, inspector: inspector,
                                  editWebsites: { [weak self] in self?.editWebsites(for: $0) }, navigation: navigation,
                                  gitOperations: gitOperations, performGitAction: performGitAction,
-                                 showGitHistory: showGitHistory, notifications: notifications, branches: branches)
+                                 showGitHistory: showGitHistory, notifications: notifications, branches: branches,
+                                 personalise: { [weak self] in self?.personalise($0) })
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) { view.environment(branches?.github) })
         host.sizingOptions = []
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.title = "\(repository.name) — Repository Inspector"
+        window.title = "\(preferences.displayName(for: repository)) — Repository Inspector"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 520)
         window.setAccessibilityIdentifier("repositoryInspector")
@@ -141,6 +157,7 @@ struct InspectorView: View {
     let showGitHistory: () -> Void
     var notifications: NotificationService? = nil
     var branches: BranchWindows?
+    var personalise: ((Repository) -> Void)? = nil
 
     @Environment(\.themePalette) private var palette
     @ViewState<Section> private var section = .changes
@@ -246,8 +263,15 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(repository.name).font(.title2.weight(.semibold)).lineLimit(1)
-                        .foregroundStyle(palette.primaryText)
+                    HStack {
+                        RepositoryIdentityIcon(path: repository.path, appearance: preferences.personalisation(for: repository), size: 28)
+                        Text(preferences.displayName(for: repository)).font(.title2.weight(.semibold)).lineLimit(1)
+                            .foregroundStyle(palette.primaryText)
+                        if let personalise {
+                            Button("Personalise Repository…", systemImage: "paintbrush") { personalise(repository) }
+                                .labelStyle(.iconOnly).help("Personalise Repository")
+                        }
+                    }
                     Text(repository.path).font(.callout).foregroundStyle(palette.secondaryText)
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         .help(repository.path)
