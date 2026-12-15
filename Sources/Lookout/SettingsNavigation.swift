@@ -3,7 +3,7 @@ import SwiftUI
 @Observable
 final class SettingsNavigation {
     enum Page: String, CaseIterable, Identifiable {
-        case general, appearance, folders, exclusions, tools, git, github, branches, repositories, shortcuts, notifications, updates
+        case general, appearance, folders, exclusions, tools, git, github, branches, repositories, shortcuts, notifications, transfer, updates
 
         var id: String { rawValue }
 
@@ -20,6 +20,7 @@ final class SettingsNavigation {
             case .repositories: "Repositories"
             case .shortcuts: "Keyboard Shortcuts"
             case .notifications: "Notifications"
+            case .transfer: "Import & Export"
             case .updates: "Updates"
             }
         }
@@ -37,6 +38,7 @@ final class SettingsNavigation {
             case .repositories: ("folder.fill", .teal)
             case .shortcuts: ("keyboard.fill", .gray)
             case .notifications: ("bell.badge.fill", .red)
+            case .transfer: ("arrow.up.arrow.down.square.fill", .teal)
             case .updates: ("arrow.triangle.2.circlepath", .blue)
             }
         }
@@ -54,6 +56,7 @@ final class SettingsNavigation {
             case .repositories: "repository list sort group organisation manage tags compact expanded synchronised visibility favourites"
             case .shortcuts: "global shortcut hotkey hyperkey recorder popover toggle lookout"
             case .notifications: "permission alert incoming reminders unpushed uncommitted daily summary working hours quiet period history"
+            case .transfer: "preferences import export transfer backup recovery snapshot paths privacy credentials"
             case .updates: "Sparkle version software automatic stable pre-release prerelease channel"
             }
         }

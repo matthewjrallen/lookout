@@ -213,7 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 || ($0.remote.issue?.isConfiguration != true && ($0.remote.issue != nil
                     || $0.remote.divergence == nil || $0.remote.needsRemoteCheck)))
         }
-        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, count: count, showsCount: preferences.showCount)
+        let presentation = MenuBarPresentation(icon: preferences.menuBarIcon, count: count, showsCount: preferences.showCount,
+                                               statusPalette: preferences.statusAccessibility.palette)
         if statusItem.length != presentation.width { statusItem.length = presentation.width }
         if let menuBarArtwork {
             if menuBarArtwork.presentation != presentation { menuBarArtwork.presentation = presentation }

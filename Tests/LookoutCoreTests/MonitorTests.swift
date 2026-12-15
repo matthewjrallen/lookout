@@ -3,6 +3,38 @@ import Foundation
 import Testing
 
 struct MonitorTests {
+    @MainActor
+    @Test func perRepositoryScheduleInheritsDefaultsAndReconcilesAfterWake() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.repository("Inherited")
+        _ = try fixture.repository("Reduced")
+        let suite = "Lookout.Intervals." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+        preferences.add([fixture.root])
+        preferences.filesystemMonitoring = false
+        preferences.intervals.local = 1
+        let monitor = Monitor(preferences: preferences, checker: GitClient(executable: fixture.git))
+        monitor.start()
+        defer { monitor.willSleep() }
+        let reduced = try await waitForStatus(monitor) { $0.name == "Reduced" && $0.localCheckedAt != nil }
+        let inherited = try await waitForStatus(monitor) { $0.name == "Inherited" && $0.localCheckedAt != nil }
+        preferences.setMonitoring(.init(local: 45, remote: 600), for: reduced)
+        monitor.monitoringOverridesChanged()
+        #expect(Preferences(defaults: defaults).monitoring(for: reduced) == .init(local: 45, remote: 600))
+        #expect(preferences.monitoring(for: inherited).effective(global: preferences.intervals) == preferences.intervals)
+        #expect(RepositoryMonitoring(local: 2, remote: 40_000) == .init(local: 15, remote: 1800))
+        _ = try await waitForStatus(monitor) { $0.id == inherited.id && $0.localCheckedAt != inherited.localCheckedAt }
+        #expect(monitor.repositories.first { $0.id == reduced.id }?.localCheckedAt == reduced.localCheckedAt)
+        monitor.willSleep()
+        monitor.didWake()
+        _ = try await waitForStatus(monitor) { $0.id == reduced.id && $0.localCheckedAt != reduced.localCheckedAt }
+        monitor.setPaused(reduced.id, true)
+        #expect(monitor.repositories.first { $0.id == reduced.id }?.isPaused == true)
+        #expect(preferences.monitoring(for: reduced).local == 45)
+    }
+
     @Test func testDiscoveryHandlesRootsNestingOverlapNewReposAndSymlinks() throws {
         let fixture = try Fixture()
         let root = try fixture.repository("root")
@@ -201,7 +233,7 @@ struct MonitorTests {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(8))
         while clock.now < deadline {
-            if !monitor.isRefreshing, let result = monitor.repositories.first, matching(result) { return result }
+            if !monitor.isRefreshing, let result = monitor.repositories.first(where: matching) { return result }
             try await Task.sleep(for: .milliseconds(25))
         }
         Issue.record("Scheduled repository check did not produce the expected status")

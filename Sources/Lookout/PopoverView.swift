@@ -855,8 +855,14 @@ private struct RepositoryRow: View {
                          detail: "\(tree.staged) staged · \(tree.unstaged) unstaged · \(tree.untracked) untracked")
                 }
                 if let counts = repository.remote.divergence {
-                    if counts.ahead > 0 { mark("\(counts.ahead) to push", "arrow.up", palette.git(.outgoing)) }
-                    if counts.behind > 0 { mark("\(counts.behind) to pull", "arrow.down", palette.git(.incoming)) }
+                    if counts.ahead > 0 {
+                        mark(palette.status.expandedLabels ? "\(counts.ahead) outgoing" : "\(counts.ahead) to push",
+                             "arrow.up", palette.git(.outgoing))
+                    }
+                    if counts.behind > 0 {
+                        mark(palette.status.expandedLabels ? "\(counts.behind) incoming" : "\(counts.behind) to pull",
+                             "arrow.down", palette.git(.incoming))
+                    }
                     if counts.isDiverged { mark("Diverged", "arrow.triangle.branch", .secondary) }
                 }
                 if repository.isSynchronized { mark("Clean and synchronised", "checkmark.circle.fill", palette.git(.clean)) }
@@ -976,7 +982,8 @@ private struct RepositoryRow: View {
         Label {
             Text(title).lineLimit(1).foregroundStyle(palette.primaryText)
         } icon: {
-            Image(systemName: icon).foregroundStyle(color)
+            Image(systemName: icon).symbolVariant(palette.status.prominentSymbols ? .fill : .none)
+                .fontWeight(palette.status.prominentSymbols ? .heavy : .regular).foregroundStyle(color)
         }
         .font(.caption)
         .help(detail ?? title)

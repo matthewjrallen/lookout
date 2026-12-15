@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-public struct RefreshIntervals: Equatable, Sendable {
+public struct RefreshIntervals: Codable, Equatable, Sendable {
     public var local: Int
     public var remote: Int
     public var discovery: Int
@@ -91,6 +91,42 @@ public final class Preferences {
     public var repositoryFilters: RepositoriesFilter {
         didSet { defaults.set(try? PropertyListEncoder().encode(repositoryFilters), forKey: "repositoryFilters") }
     }
+    public private(set) var monitoringOverrides: [String: RepositoryMonitoring] {
+        didSet { defaults.set(try? PropertyListEncoder().encode(monitoringOverrides), forKey: "monitoringOverrides") }
+    }
+
+    public func monitoring(for repository: Repository) -> RepositoryMonitoring {
+        monitoringOverrides[repository.notificationID] ?? .init()
+    }
+
+    public func setMonitoring(_ override: RepositoryMonitoring, for repository: Repository) {
+        let value = override.validated
+        monitoringOverrides[repository.notificationID] = value == .init() ? nil : value
+    }
+
+    public func applyImportedPersonalisation(_ values: [String: RepositoryPersonalisation], replace: Bool) {
+        if replace {
+            personalisations.merge(values) { _, imported in imported }
+        } else {
+            personalisations.merge(values) { local, imported in
+                var merged = local
+                if merged.name.isEmpty { merged.name = imported.name }
+                if merged.icon == .automatic { merged.icon = imported.icon }
+                merged.colour = local.colour ?? imported.colour
+                merged.group = local.group ?? imported.group
+                merged.tags = (local.tags ?? []).union(imported.tags ?? [])
+                if merged.tags?.isEmpty == true { merged.tags = nil }
+                return merged
+            }
+        }
+        personalisations = personalisations.filter { $0.value != .init() }
+    }
+
+    public func restoreRepositoryPreferences(personalisations: [String: RepositoryPersonalisation],
+                                             monitoring: [String: RepositoryMonitoring]) {
+        self.personalisations = personalisations.filter { $0.value != .init() }
+        monitoringOverrides = monitoring.filter { $0.value != .init() }.mapValues(\.validated)
+    }
     private var temporaryGroupExpansion = [String: Bool]()
 
     @discardableResult public func saveGroup(_ definition: RepositoryGroupDefinition) -> Bool {
@@ -108,10 +144,25 @@ public final class Preferences {
     public func deleteGroup(_ id: UUID) {
         repositoryOrganisation.groups.removeAll { $0.id == id }
         if repositoryFilters.group == id { repositoryFilters.group = nil }
-        for key in personalisations.keys where personalisations[key]?.group == id {
-            personalisations[key]?.group = nil
-            if personalisations[key] == .init() { personalisations.removeValue(forKey: key) }
+        personalisations = personalisations.compactMapValues {
+            var value = $0
+            if value.group == id { value.group = nil }
+            return value == .init() ? nil : value
         }
+    }
+
+    public func removeObsoleteAssignments() {
+        let groups = Set(repositoryOrganisation.groups.map(\.id))
+        let tags = Set(repositoryOrganisation.tags.map(\.id))
+        personalisations = personalisations.compactMapValues { custom in
+            var value = custom
+            if let group = value.group, !groups.contains(group) { value.group = nil }
+            let surviving = (value.tags ?? []).intersection(tags)
+            value.tags = surviving.isEmpty ? nil : surviving
+            return value == .init() ? nil : value
+        }
+        if let group = repositoryFilters.group, !groups.contains(group) { repositoryFilters.group = nil }
+        repositoryFilters.tags.formIntersection(tags)
     }
 
     @discardableResult public func saveTag(_ definition: RepositoryTag) -> Bool {
@@ -187,6 +238,9 @@ public final class Preferences {
     }
     public var appearance: AppearancePreferences {
         didSet { appearance.save(to: defaults) }
+    }
+    public var statusAccessibility: StatusAccessibility {
+        didSet { defaults.set(try? PropertyListEncoder().encode(statusAccessibility), forKey: "statusAccessibility") }
     }
     public var diffOptions: DiffOptions {
         didSet { defaults.set(try? PropertyListEncoder().encode(diffOptions), forKey: "inspectorDiffOptions") }
@@ -271,6 +325,10 @@ public final class Preferences {
     }
 
     public init(defaults: UserDefaults = .standard, previewDefault: Bool = true) {
+        statusAccessibility = defaults.data(forKey: "statusAccessibility")
+            .flatMap { try? PropertyListDecoder().decode(StatusAccessibility.self, from: $0) } ?? .init()
+        monitoringOverrides = defaults.data(forKey: "monitoringOverrides")
+            .flatMap { try? PropertyListDecoder().decode([String: RepositoryMonitoring].self, from: $0) } ?? [:]
         repositoryOrganisation = defaults.data(forKey: "repositoryOrganisation")
             .flatMap { try? PropertyListDecoder().decode(RepositoryOrganisation.self, from: $0) } ?? .init()
         repositoryDisplay = defaults.data(forKey: "repositoryDisplay")

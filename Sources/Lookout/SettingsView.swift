@@ -22,6 +22,7 @@ struct SettingsView: View {
     @ViewState<SettingsNavigation.Page?> private var hoveredPage = nil
     @ViewState<Bool> private var clearGitHistory = false
     @ViewState<Bool> private var showOrganisation = false
+    @ViewState<String?> private var monitoringRepository = nil
     private typealias FolderSelection = State<String?>
     @FolderSelection private var selectedFolder = nil
 
@@ -180,6 +181,9 @@ struct SettingsView: View {
                 NotificationSettingsView(preferences: preferences, monitor: monitor, service: notifications,
                                          showHistory: showNotificationHistory, previewSummary: previewSummary)
             }
+        case .transfer:
+            PreferenceTransferView(transfer: .init(preferences: preferences, monitor: monitor,
+                                                  applications: applications, github: github))
         case .updates: updateSettings
         }
     }
@@ -232,6 +236,19 @@ struct SettingsView: View {
             }
             Section("Monitored Folders") {
                 folders
+            }
+            if !monitor.repositories.isEmpty {
+                Section("Per-repository Monitoring") {
+                    Picker("Repository", selection: $monitoringRepository) {
+                        Text("Choose Repository").tag(String?.none)
+                        ForEach(monitor.repositories) { repository in
+                            Text(preferences.displayName(for: repository) + " · " + repository.path).tag(Optional(repository.id))
+                        }
+                    }
+                    if let repository = monitor.repositories.first(where: { $0.id == monitoringRepository }) {
+                        RepositoryMonitoringView(monitor: monitor, preferences: preferences, repository: repository)
+                    }
+                }
             }
         }
         .formStyle(.grouped)

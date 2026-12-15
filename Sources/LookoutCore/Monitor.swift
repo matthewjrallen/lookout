@@ -26,6 +26,10 @@ public final class Monitor {
     private var remoteWork: Task<Void, Never>?
     private var queuedRemoteForce = false
     private var queuedRemotePaths: Set<String> = []
+    private var scheduledRemoteChecks: Set<String> = []
+    private var localAttempts: [String: Date] = [:]
+    private var remoteAttempts: [String: Date] = [:]
+    private var remoteAfterWake = Date.distantPast
     private var resumed: Set<String> = []
     private var revisions: [String: Int] = [:]
     private var operationDirectories: Set<String> = []
@@ -124,6 +128,7 @@ public final class Monitor {
         operationDirectories.remove(target.layout.commonDirectory)
         operationPaths.remove(target.path)
         updateWatches()
+        armSchedule()
         return operationRepository(target)
     }
 
@@ -149,6 +154,7 @@ public final class Monitor {
         explicitlyQueued = false
         queuedRemoteForce = false
         queuedRemotePaths = []
+        scheduledRemoteChecks = []
         resumed = []
         watcher.stop()
     }
@@ -157,6 +163,7 @@ public final class Monitor {
         guard started else { return }
         sleeping = false
         remoteDue = Date().addingTimeInterval(8)
+        remoteAfterWake = remoteDue
         updateWatches()
         enqueue([.discovery, .local], retainIfBusy: true)
     }
@@ -171,6 +178,8 @@ public final class Monitor {
         setDeadlines(for: .all, from: Date())
         armSchedule()
     }
+
+    public func monitoringOverridesChanged() { armSchedule() }
 
     public func filesystemMonitoringChanged() {
         updateWatches()
@@ -257,13 +266,18 @@ public final class Monitor {
         readyScans = []
         let resumed = self.resumed
         self.resumed = []
+        let scheduledRemotes = scheduledRemoteChecks
+        scheduledRemoteChecks = []
         let batch = RemoteFetchBatch()
         if !(checker is any IndependentRemoteChecking) { self.batch = batch }
-        work = Task { await cycle(requested, force: force, version: version, checks: checks, scans: scans, resumed: resumed, batch: batch) }
+        work = Task {
+            await cycle(requested, force: force, version: version, checks: checks, scans: scans, resumed: resumed,
+                        scheduledRemotes: scheduledRemotes, batch: batch)
+        }
     }
 
     private func cycle(_ scope: Scope, force: Bool, version: Int, checks: Set<String>, scans: Set<String>,
-                       resumed: Set<String>, batch: RemoteFetchBatch) async {
+                       resumed: Set<String>, scheduledRemotes: Set<String>, batch: RemoteFetchBatch) async {
         var selected = checks
         if scope.contains(.discovery) || !scans.isEmpty {
             let snapshot = folders
@@ -312,7 +326,7 @@ public final class Monitor {
             await checkRepositories(
                 fetch: independent == nil && (scope.contains(.remote) || !resumed.isEmpty), force: force || !resumed.isEmpty,
                 selected: scope.contains(.local) || scope.contains(.remote) ? nil : selected,
-                version: version, batch: batch
+                version: version, batch: batch, scheduledFetch: independent == nil ? scheduledRemotes : []
             )
         }
         if revision == version {
@@ -322,6 +336,9 @@ public final class Monitor {
                     startRemote(independent, force: force)
                 } else if !resumed.isEmpty {
                     startRemote(independent, force: true, paths: resumed)
+                }
+                if !scope.contains(.remote), !scheduledRemotes.isEmpty {
+                    startRemote(independent, force: false, paths: scheduledRemotes.subtracting(resumed))
                 }
             }
         }
@@ -334,7 +351,7 @@ public final class Monitor {
         work = nil
         if independent == nil { self.batch = nil }
 
-        if next.isEmpty && readyChecks.isEmpty && readyScans.isEmpty {
+        if next.isEmpty && readyChecks.isEmpty && readyScans.isEmpty && scheduledRemoteChecks.isEmpty {
             armSchedule()
         } else {
             enqueue(next, force: manual)
@@ -375,8 +392,10 @@ public final class Monitor {
             repository.isUnavailable = !available.contains(path)
             next[path] = repository
         }
+        modificationTimes = modificationTimes.filter { next[$0.key] != nil && next[$0.key]?.identity == items[$0.key]?.identity }
+        localAttempts = localAttempts.filter { next[$0.key] != nil && next[$0.key]?.identity == items[$0.key]?.identity }
+        remoteAttempts = remoteAttempts.filter { next[$0.key] != nil && next[$0.key]?.identity == items[$0.key]?.identity }
         items = next
-        modificationTimes = modificationTimes.filter { next[$0.key] != nil }
         revisions = revisions.filter { next[$0.key] != nil }
         operationRevisions = operationRevisions.filter { next[$0.key] != nil || operationPaths.contains($0.key) }
         repositories = items.values.sorted {
@@ -386,7 +405,7 @@ public final class Monitor {
     }
 
     private func checkRepositories(fetch: Bool, force: Bool, selected: Set<String>?, version: Int,
-                                   batch: RemoteFetchBatch) async {
+                                   batch: RemoteFetchBatch, scheduledFetch: Set<String>) async {
         gitAvailable = checker.isGitAvailable
         let checker = self.checker
         let snapshot = repositories
@@ -398,6 +417,9 @@ public final class Monitor {
         await withTaskGroup(of: Repository.self) { group in
             for _ in 0..<3 {
                 guard let repository = remaining.next() else { break }
+                localAttempts[repository.path] = Date()
+                let fetch = fetch || scheduledFetch.contains(repository.path)
+                if fetch { remoteAttempts[repository.path] = Date() }
                 group.addTask { await checker.check(repository, fetch: fetch, force: force, batch: batch) }
             }
             while let result = await group.next() {
@@ -425,6 +447,9 @@ public final class Monitor {
                     checkedCount += 1
                 }
                 if let repository = remaining.next() {
+                    localAttempts[repository.path] = Date()
+                    let fetch = fetch || scheduledFetch.contains(repository.path)
+                    if fetch { remoteAttempts[repository.path] = Date() }
                     group.addTask { await checker.check(repository, fetch: fetch, force: force, batch: batch) }
                 }
             }
@@ -457,6 +482,7 @@ public final class Monitor {
             await withTaskGroup(of: (String, RemoteObservation?).self) { group in
                 for _ in 0..<2 {
                     guard let repository = remaining.next() else { break }
+                    remoteAttempts[repository.path] = Date()
                     group.addTask { (repository.path, await checker.observeRemote(repository, force: force, batch: batch)) }
                 }
                 while let (path, observation) = await group.next() {
@@ -469,6 +495,7 @@ public final class Monitor {
                                     checker: checker)
                     }
                     if let repository = remaining.next() {
+                        remoteAttempts[repository.path] = Date()
                         group.addTask { (repository.path, await checker.observeRemote(repository, force: force, batch: batch)) }
                     }
                 }
@@ -571,17 +598,50 @@ public final class Monitor {
     private func armSchedule() {
         schedule?.cancel()
         guard !sleeping, !folders.isEmpty, !localRefreshing else { return }
-        let remote = remoteRefreshing ? Date.distantFuture : remoteDue
-        let delay = max(0, min(localDue, remote, discoveryDue).timeIntervalSinceNow)
+        let dates = scheduledDates()
+        let delay = max(0, min(dates.local.values.min() ?? .distantFuture,
+                               dates.remote.values.min() ?? .distantFuture, discoveryDue).timeIntervalSinceNow)
         schedule = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(250)) } catch { return }
             guard let self else { return }
             let now = Date()
             var scope: Scope = []
-            if localDue <= now { scope.insert(.local) }
-            if !remoteRefreshing, remoteDue <= now { scope.insert(.remote) }
+            let dates = scheduledDates()
+            let dueLocal = dates.local.filter { $0.value <= now }.keys
+            let dueRemote = dates.remote.filter { $0.value <= now }.keys
+            if !dueLocal.isEmpty, localDue <= now { setDeadlines(for: .local, from: now) }
+            if !dueRemote.isEmpty, remoteDue <= now { setDeadlines(for: .remote, from: now) }
+            readyChecks.formUnion(dueLocal)
+            scheduledRemoteChecks.formUnion(dueRemote)
+            if !(checker is any IndependentRemoteChecking) { readyChecks.formUnion(dueRemote) }
             if discoveryDue <= now { scope.insert(.discovery) }
-            if scope.isEmpty { armSchedule() } else { enqueue(scope) }
+            if scope.isEmpty && dueLocal.isEmpty && dueRemote.isEmpty { armSchedule() } else { enqueue(scope) }
         }
+    }
+
+    private func scheduledDates() -> (local: [String: Date], remote: [String: Date]) {
+        var local: [String: Date] = [:]
+        var remote: [String: Date] = [:]
+        let hasOverrides = !preferences.monitoringOverrides.isEmpty
+        let independent = checker is any IndependentRemoteChecking
+        for repository in repositories where !repository.isPaused && !repository.isUnavailable && !operationIsActive(repository) {
+            let path = repository.path
+            let overrides = hasOverrides ? preferences.monitoring(for: repository).validated : .init()
+            if let seconds = overrides.local {
+                let previous = max(localAttempts[path] ?? .distantPast, repository.localCheckedAt ?? .distantPast)
+                local[path] = previous.addingTimeInterval(Double(seconds))
+            } else {
+                local[path] = localDue
+            }
+            guard !remoteRefreshing, !independent || (repository.remote.upstream != nil && repository.remote.upstream?.remote != ".")
+            else { continue }
+            var next = remoteDue
+            if let seconds = overrides.remote {
+                let previous = max(remoteAttempts[path] ?? .distantPast, repository.remote.attemptedAt ?? .distantPast)
+                next = previous.addingTimeInterval(Double(seconds))
+            }
+            remote[path] = max(next, remoteAfterWake, repository.remote.retryAfter ?? .distantPast)
+        }
+        return (local, remote)
     }
 }

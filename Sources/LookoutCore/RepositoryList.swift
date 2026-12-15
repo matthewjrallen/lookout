@@ -39,7 +39,7 @@ public enum RepositoryFilter: String, Codable, CaseIterable, Identifiable, Senda
     }
 }
 
-public enum RepositorySort: String, CaseIterable, Identifiable {
+public enum RepositorySort: String, Codable, CaseIterable, Identifiable, Sendable {
     case manual = "Custom Order"
     case priority = "Status Priority"
     case nameAscending = "Name, A–Z"
@@ -54,7 +54,7 @@ public enum RepositorySort: String, CaseIterable, Identifiable {
     public var id: Self { self }
 }
 
-public enum RepositoryGrouping: String, CaseIterable, Identifiable {
+public enum RepositoryGrouping: String, Codable, CaseIterable, Identifiable, Sendable {
     case status = "By Status"
     case folder = "By Monitored Folder"
     case custom = "Custom Groups"
@@ -64,7 +64,7 @@ public enum RepositoryGrouping: String, CaseIterable, Identifiable {
     public var title: String { self == .status ? "Git Status" : rawValue }
 }
 
-public enum CurrentRepositoryVisibility: String, CaseIterable, Identifiable {
+public enum CurrentRepositoryVisibility: String, Codable, CaseIterable, Identifiable, Sendable {
     case show = "Show All"
     case collapse = "Collapse Up to Date"
     case hide = "Hide Up to Date"

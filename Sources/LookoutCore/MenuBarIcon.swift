@@ -1,4 +1,4 @@
-public enum MenuBarIcon: String, CaseIterable, Identifiable, Sendable {
+public enum MenuBarIcon: String, Codable, CaseIterable, Identifiable, Sendable {
     case binoculars, radar, eye, branch, original
 
     public var id: Self { self }

@@ -136,6 +136,7 @@ struct InspectorPatchView: View {
 struct UnifiedDiffText: NSViewRepresentable {
     let diff: InspectionDiff
     let options: DiffOptions
+    @Environment(\.themePalette) private var palette
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -171,7 +172,7 @@ struct UnifiedDiffText: NSViewRepresentable {
             text.wraps = options.wraps
         }
         let size = min(24, max(9, options.fontSize))
-        guard text.renderedDiff != diff || text.fontSize != size else { return }
+        guard text.renderedDiff != diff || text.fontSize != size || text.statusStyle != palette.status else { return }
         let newDiff = text.renderedDiff != diff
         let selection = text.selectedRanges
         let font = NSFont.monospacedSystemFont(ofSize: CGFloat(size), weight: .regular)
@@ -182,8 +183,13 @@ struct UnifiedDiffText: NSViewRepresentable {
         for (index, line) in diff.lines.enumerated() {
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
             switch line.kind {
-            case .addition: attributes[.backgroundColor] = NSColor.systemGreen.withAlphaComponent(0.16)
-            case .deletion: attributes[.backgroundColor] = NSColor.systemRed.withAlphaComponent(0.16)
+            case .addition, .deletion:
+                let addition = line.kind == .addition
+                let colour: NSColor = palette.status.palette == .standard
+                    ? (addition ? .systemGreen : .systemRed)
+                    : NSColor(palette.git(addition ? .clean : .conflict))
+                attributes[.backgroundColor] = colour.withAlphaComponent(0.18)
+                if palette.status.prominentSymbols { attributes[.font] = bold }
             case .hunk:
                 attributes[.backgroundColor] = NSColor.controlAccentColor.withAlphaComponent(0.12)
                 attributes[.font] = bold
@@ -206,6 +212,7 @@ struct UnifiedDiffText: NSViewRepresentable {
         text.gutters = gutters
         text.renderedDiff = diff
         text.fontSize = size
+        text.statusStyle = palette.status
         if newDiff {
             text.setSelectedRange(NSRange(location: 0, length: 0))
             scroll.contentView.scroll(to: .zero)
@@ -220,6 +227,7 @@ private final class NumberedDiffTextView: NSTextView {
     var wraps: Bool?
     var renderedDiff: InspectionDiff?
     var fontSize: Int?
+    var statusStyle: StatusAccessibility?
     var gutters: [NSRange] = []
 
     override func copy(_ sender: Any?) {

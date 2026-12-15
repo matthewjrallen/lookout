@@ -91,6 +91,7 @@ struct InspectorDetailsView: View {
                     value("Last Remote Check Attempt", formatted(repository.remote.attemptedAt))
                 }
                 group("Monitoring") {
+                    RepositoryMonitoringView(monitor: monitor, preferences: preferences, repository: repository)
                     value("Monitoring", repository.isPaused ? "Paused" : available ? "Active" : "Unavailable")
                     value("Local Interval", duration(preferences.intervals.local))
                     value("Remote Interval", duration(preferences.intervals.remote))

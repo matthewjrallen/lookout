@@ -6,6 +6,8 @@ struct ThemePalette {
     let isNative: Bool
     let increasedContrast: Bool
     let reduceTransparency: Bool
+    let status: StatusAccessibility
+    private let dark: Bool
     private let colours: ThemeColours?
     private let gradients: Bool
 
@@ -34,8 +36,10 @@ struct ThemePalette {
     var selectionHighlight: Color { focus }
 
     init(_ theme: ColourTheme = .native, dark: Bool = false, increasedContrast: Bool = false,
-         reduceTransparency: Bool = false, gradients: Bool = true) {
+         reduceTransparency: Bool = false, gradients: Bool = true, status: StatusAccessibility = .init()) {
         isNative = theme == .native
+        self.dark = dark
+        self.status = status
         self.increasedContrast = increasedContrast
         self.reduceTransparency = reduceTransparency
         self.gradients = gradients
@@ -43,6 +47,22 @@ struct ThemePalette {
     }
 
     func git(_ role: GitStatusInk) -> Color {
+        if status.palette != .standard {
+            let colours: [String]
+            switch status.palette {
+            case .redGreen:
+                colours = dark ? ["75D7EE", "9ABCFF", "D3A7FF", "F8D081", "FF9B69", "D4D9E1"]
+                               : ["005B6C", "193E97", "631F86", "765100", "9D3400", "444B55"]
+            case .blueYellow:
+                colours = dark ? ["92E5B6", "C9F0FF", "F0A7EF", "F3C4A6", "FF8A9B", "E0E0E0"]
+                               : ["075B39", "134D5D", "862772", "633D2D", "A12B47", "444444"]
+            default:
+                colours = dark ? ["8FFFD0", "A0D1FF", "E1BDFC", "FFE291", "FFB3BA", "F4F4F4"]
+                               : ["005039", "00467D", "5D1C7A", "614000", "96152E", "262626"]
+            }
+            let index = GitStatusInk.allCases.firstIndex(of: role) ?? 0
+            if let ink = Color(repositoryHex: colours[index]) { return ink }
+        }
         if let colours { return Color(token: colours.git(role)) }
         switch role {
         case .clean: return .green
@@ -85,7 +105,7 @@ struct ThemedScene<Content: View>: View {
         let dark = appearance.isDark(systemIsDark: scheme == .dark)
         let palette = ThemePalette(appearance.selection(dark: dark), dark: dark,
                                    increasedContrast: contrast == .increased, reduceTransparency: reduceTransparency,
-                                   gradients: appearance.gradientBackgrounds)
+                                   gradients: appearance.gradientBackgrounds, status: preferences.statusAccessibility)
         content
             .tint(palette.accentTint)
             .environment(\.themePalette, palette)

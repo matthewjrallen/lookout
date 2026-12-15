@@ -8,7 +8,7 @@ struct SettingsNavigationTests {
         let pages = SettingsNavigation.Page.allCases
         #expect(pages.map(\.title) == [
             "General", "Appearance", "Monitoring", "Exclusions", "Developer Tools", "Git Operations", "GitHub",
-            "Branches & Stashes", "Repositories", "Keyboard Shortcuts", "Notifications", "Updates"
+            "Branches & Stashes", "Repositories", "Keyboard Shortcuts", "Notifications", "Import & Export", "Updates"
         ])
         for page in pages {
             #expect(NSImage(systemSymbolName: page.icon.symbol, accessibilityDescription: nil) != nil)
@@ -18,7 +18,7 @@ struct SettingsNavigationTests {
         let searches: [(String, SettingsNavigation.Page)] = [
             (" TERMINAL ", .tools), ("stash", .branches), ("reminder", .notifications),
             ("Sparkle", .updates), ("theme", .appearance), ("remote fetch", .folders),
-            ("operation history", .git), ("monitorÉd folders", .folders)
+            ("operation history", .git), ("monitorÉd folders", .folders), ("recovery snapshot", .transfer)
         ]
         for (query, match) in searches {
             #expect(pages.filter { $0.matches(query) } == [match])
