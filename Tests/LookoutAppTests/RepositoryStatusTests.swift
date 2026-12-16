@@ -99,19 +99,14 @@ struct RepositoryStatusTests {
         try git(repo, "remote", "add", "origin", remote.path)
         try git(repo, "switch", "-c", "fix/local-work")
         _ = try await waitForText(in: popoverView) { $0.contains("Unpublished Branches") && $0.contains("Unpublished branch") }
-        try LookoutNativeCapture.write(window, named: "unpublished-branch", version: "0.7.0")
+        try LookoutNativeCapture.write(window, named: "unpublished-branch", version: "0.7.1")
 
         let current = try #require(monitor.repositories.first { $0.id == initial.id })
-        let issue = try #require(BranchIssue(repository: "studio/atlas", number: 29))
-        let review = branches.show(.issue(.init(issue: issue, title: "Organise local projects",
-                                               labels: ["enhancement"], defaultBranch: "main")), current)
+        let review = branches.show(.review(.init(.create)), current)
         defer { if review.isVisible { review.close() } }
         let reviewView = try #require(review.contentView)
-        _ = try await waitForText(in: reviewView) {
-            $0.contains("Create Branch from Issue") && $0.contains("feature/29-organise-local-projects")
-                && $0.contains("refs/heads/main")
-        }
-        try LookoutNativeCapture.write(review, named: "create-branch-from-issue", version: "0.7.0")
+        _ = try await waitForText(in: reviewView) { $0.contains("Switch immediately") }
+        try LookoutNativeCapture.write(review, named: "create-branch", version: "0.7.1")
         review.close()
         window.makeKeyAndOrderFront(nil)
         let group = RepositoryGroupDefinition(name: "Client Projects")
@@ -132,13 +127,13 @@ struct RepositoryStatusTests {
             _ = try await waitForText(in: popoverView) {
                 $0.contains("Field Notes") && $0.contains("Client Projects") && (mode != .expanded || $0.contains("Swift"))
             }
-            try LookoutNativeCapture.write(window, named: mode.rawValue.lowercased(), version: "0.7.0")
+            try LookoutNativeCapture.write(window, named: mode.rawValue.lowercased(), version: "0.7.1")
         }
         inspector.personalise(current)
         let editor = try #require(inspectorWindow.attachedSheet)
         let editorView = try #require(editor.contentView)
         _ = try await waitForText(in: editorView) { $0.contains("Personalise Repository") && $0.contains("Field Notes") }
-        try LookoutNativeCapture.write(editor, named: "personalise", version: "0.7.0")
+        try LookoutNativeCapture.write(editor, named: "personalise", version: "0.7.1")
         inspectorWindow.endSheet(editor)
     }
 

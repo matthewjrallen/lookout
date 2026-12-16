@@ -23,14 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     private let git = GitClient()
     private lazy var monitor = Monitor(preferences: preferences, checker: git)
-    private lazy var gitOperations: GitOperationQueue = {
-        let queue = GitOperationQueue(monitor: monitor, service: GitOperationService(git: git), preferences: preferences)
-        queue.didPush = { [weak self] repository in
-            guard let self, github.name(repository) != nil else { return }
-            github.refresh(manual: false)
-        }
-        return queue
-    }()
+    private lazy var gitOperations = GitOperationQueue(monitor: monitor, service: GitOperationService(git: git), preferences: preferences)
     private let gitWindow = GitOperationsWindow()
     private lazy var updates = Updates(preferences: preferences)
     private let login = LoginRegistration()
@@ -46,8 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var notificationDelivery = MacNotificationDelivery()
     private lazy var notificationService = NotificationService(monitor: monitor, preferences: preferences,
                                                                delivery: notificationDelivery)
-    private lazy var github = GitHubStore(monitor: monitor, preferences: preferences, notifications: notificationService)
-    private var githubWindow: NSWindow?
     private var historyWindow: NSWindow?
     private var summaryWindow: NSWindow?
     private var pendingNotificationActions: [NotificationDestination] = []
@@ -75,6 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        IntegrationMigration.removePreferences(from: .standard)
+        if let id = Bundle.main.bundleIdentifier {
+            Task.detached { IntegrationMigration.removeCredential(bundleID: id, defaults: .standard) }
+        }
         notificationDelivery.onResponse = { [weak self] in self?.handleNotification($0) }
         notificationDelivery.install()
     }
@@ -102,16 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(clockChanged), name: .NSSystemClockDidChange, object: nil)
         center.addObserver(self, selector: #selector(clockChanged), name: .NSSystemTimeZoneDidChange, object: nil)
-        github.present = { [weak self] in self?.showGitHub() }
-        github.openSettings = { [weak self] in
-            self?.settingsNavigation.select(.github)
-            self?.openSettings()
-        }
-        github.branchAction = { [weak self] in self?.branches.show($0, $1) }
-        branches.github = github
-        gitWindow.github = github
         monitor.start()
-        github.start()
         notificationService.start()
         updates.start()
         launched = true
@@ -155,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.inspectors.personalise(repository)
             }
         )
-        return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view.environment(github) }
+        return ThemedScene(preferences: preferences, blendsTitleBar: standalone) { view }
     }
 
     private func installApplicationMenu() {
@@ -303,14 +289,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func didWake() {
         notificationService.didWake()
         monitor.didWake()
-        github.didWake()
     }
 
     @objc private func willSleep() {
         popoverPresentation.closeForWindowPresentation()
         notificationService.willSleep()
         monitor.willSleep()
-        github.willSleep()
     }
 
     @objc private func volumesChanged() { monitor.volumesChanged() }
@@ -359,23 +343,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showNotificationHistory: { [weak self] in self?.showNotificationHistory() },
                 previewSummary: { [weak self] in self?.showSummary() }
             )
-            settingsWindow = SettingsWindow.make(ThemedScene(preferences: preferences) { view.environment(github) })
+            settingsWindow = SettingsWindow.make(ThemedScene(preferences: preferences) { view })
         }
         Task { await notificationService.refreshPermission() }
         present(settingsWindow)
-    }
-
-    private func showGitHub() {
-        if githubWindow == nil {
-            let window = makeWindow("GitHub — Lookout", view: GitHubDashboard(store: github), resizable: true)
-            window.contentMinSize = NSSize(width: 920, height: 555)
-            window.setContentSize(NSSize(width: 1170, height: 740))
-            window.center()
-            window.setFrameAutosaveName("LookoutGitHub")
-            githubWindow = window
-        }
-        present(githubWindow)
-        github.dashboardDidOpen()
     }
 
     private func inspect(_ repository: Repository) {
@@ -414,10 +385,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for action in actions {
             switch action {
             case .history: showNotificationHistory()
-            case .github(let route):
-                github.route = GHRoute(route)
-                showGitHub()
-                github.resolveRoute()
             case .summary: showSummary(submitted: true)
             case .settings:
                 settingsNavigation.select(.notifications)

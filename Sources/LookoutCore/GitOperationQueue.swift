@@ -3,7 +3,6 @@ import Observation
 
 public struct GitOperationPreferences: Codable, Equatable, Sendable {
     public var showsBulkActions = true
-    public var showsContextualActions = true
     public var confirmsDefaultBranch = true
     public var maximumConcurrentFetches = 2
     public var historyDays = 30
@@ -82,7 +81,6 @@ public final class GitOperationQueue {
     public private(set) var workingTreeOutputRecord: UUID?
     public var isBusy: Bool { preview != nil || batch?.isRunning == true }
 
-    public var didPush: ((Repository) -> Void)?
     private let monitor: Monitor
     public let service: GitOperationService
     public let intelligence: BranchIntelligence
@@ -293,7 +291,6 @@ public final class GitOperationQueue {
                 finish(entry.id, result: result, after: updated?.remote.divergence)
                 await service.git.operationLocks.release(directory)
                 if result.needsRemoteRefresh { monitor.refreshAfterOperation(target) }
-                if entry.action == .push, result.state == .succeeded, let updated { didPush?(updated) }
                 return
             } else {
                 finish(entry.id, result: .init(state: .skipped, message: "The repository is paused, excluded or unavailable."))
@@ -331,7 +328,7 @@ public final class GitOperationQueue {
 
 extension GitOperationQueue {
     @discardableResult
-    public func confirm(_ plan: BranchPlan, issue: BranchIssue? = nil) -> Bool {
+    public func confirm(_ plan: BranchPlan) -> Bool {
         guard !isBusy, let repository = monitor.operationRepository(plan.target),
               preferences.branches.rules(repository) == plan.rules else { return false }
         let id = UUID()
@@ -355,13 +352,8 @@ extension GitOperationQueue {
                     await self.stillEligible(plan, repository: repository)
                 }, saved: { hash in
                     await self.recordSavedStash(hash)
-                }, createdBranch: { branch in
-                    await self.preferences.associate(issue, with: repository, branch: branch)
                 })
                 let updated = await monitor.finishOperation(target, result: result, service: service)
-                if plan.action == .deleteBranch, result.state == .succeeded {
-                    preferences.associate(nil, with: repository, branch: plan.request.name)
-                }
                 finish(record.id, result: result, after: updated?.remote.divergence)
             }
             await service.git.operationLocks.release(directory)

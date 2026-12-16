@@ -4,7 +4,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var preferences: Preferences
-    @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
     let monitor: Monitor
     let updates: Updates
@@ -171,7 +170,6 @@ struct SettingsView: View {
         case .folders: monitoring
         case .exclusions: ExclusionsSettings(preferences: preferences, monitor: monitor)
         case .tools: DeveloperToolsSettings(applications: applications)
-        case .github: if let github { GitHubSettingsView(store: github) }
         case .git: if let gitOperations { gitSettings(gitOperations) }
         case .branches: branches
         case .repositories: repositorySettings
@@ -183,7 +181,7 @@ struct SettingsView: View {
             }
         case .transfer:
             PreferenceTransferView(transfer: .init(preferences: preferences, monitor: monitor,
-                                                  applications: applications, github: github))
+                                                  applications: applications))
         case .updates: updateSettings
         }
     }
@@ -258,7 +256,6 @@ struct SettingsView: View {
         Form {
             Section("Quick Actions") {
                 Toggle("Show bulk Git actions in the popover", isOn: $preferences.gitOperations.showsBulkActions)
-                Toggle("Show pull, push and publish shortcuts on repository rows", isOn: $preferences.gitOperations.showsContextualActions)
                 Toggle("Confirm again before pushing to a default branch", isOn: $preferences.gitOperations.confirmsDefaultBranch)
                     .help("Also applies to branches named main and master.")
                 Picker("Concurrent fetches", selection: $preferences.gitOperations.maximumConcurrentFetches) {
@@ -349,7 +346,6 @@ struct SettingsView: View {
                 Toggle("Keep favourites at the top", isOn: $preferences.repositoryDisplay.favouritesFirst)
                 Toggle("Show branch names", isOn: $preferences.repositoryDisplay.showsBranches)
                 Toggle("Show Lookout tags in detailed rows", isOn: $preferences.repositoryDisplay.showsTags)
-                Toggle("Show GitHub activity", isOn: $preferences.repositoryDisplay.showsGitHub)
                 Toggle("Keep actions visible in Expanded mode", isOn: $preferences.repositoryDisplay.keepsExpandedActions)
                 Toggle("Show group counts", isOn: $preferences.repositoryDisplay.showsGroupCounts)
                 Toggle("Show group attention counts", isOn: $preferences.repositoryDisplay.showsGroupAttention)

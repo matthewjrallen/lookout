@@ -13,7 +13,6 @@ public struct RepositoryDisplayPreferences: Codable, Equatable, Sendable {
     public var showsColours = true
     public var showsBranches = true
     public var showsTags = true
-    public var showsGitHub = true
     public var keepsExpandedActions = true
     public var showsGroupCounts = true
     public var showsGroupAttention = true
@@ -69,5 +68,14 @@ public struct RepositoriesFilter: Codable, Equatable, Sendable {
     public var matchesAllTags = false
     public var additionalStatuses: Set<RepositoryFilter> = []
     public init() {}
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        status = try values.decode(RepositoryFilter.self, forKey: .status)
+        tags = try values.decode(Set<UUID>.self, forKey: .tags)
+        group = try values.decodeIfPresent(UUID.self, forKey: .group)
+        matchesAllTags = try values.decode(Bool.self, forKey: .matchesAllTags)
+        additionalStatuses = try values.decode(Set<RepositoryFilter>.self, forKey: .additionalStatuses).subtracting([.all])
+    }
+
     public var isActive: Bool { status != .all || !tags.isEmpty || group != nil || !additionalStatuses.isEmpty }
 }

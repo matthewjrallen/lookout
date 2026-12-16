@@ -12,12 +12,10 @@ struct CommitComposer: View {
     let report: (String) -> Void
     let review: (CommitDraft, Bool) -> Void
 
-    @Environment(GitHubStore.self) private var github: GitHubStore?
     @ViewState<Bool> private var showsConventional = false
     @ViewState<[InspectedCommit]> private var previous = []
     @ViewState<CommitDraft?> private var replacement: CommitDraft?
     @ViewState<Bool> private var clears = false
-    @ViewState<Bool> private var showsIssues = false
     @ViewState<DiffStatistics?> private var statistics: DiffStatistics?
 
     private var staged: [InspectedFile] { files.filter { $0.section == .staged } }
@@ -50,9 +48,6 @@ struct CommitComposer: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let github, let name = github.name(repository) {
-                    githubActions(github, name: name, branch: branch)
-                }
                 templates(draft, branch: branch)
             }
             HStack {
@@ -65,15 +60,6 @@ struct CommitComposer: View {
                         .foregroundStyle(count > 50 ? Color.orange : Color.secondary)
                         .help("Aim for a summary of about 50 characters.")
                 }
-            }
-            if let issue = preferences.issue(for: repository, branch: branch) {
-                HStack {
-                    LocalIssueLink(issue: issue).lineLimit(1)
-                    Button("Insert Issue Reference") {
-                        let current = draft.wrappedValue.details
-                        draft.details.wrappedValue = current.isEmpty ? issue.reference : current + "\n\n" + issue.reference
-                    }.disabled(disabled || draft.wrappedValue.details.contains(issue.reference))
-                }.font(.caption)
             }
             TextEditor(text: draft.details)
                 .font(.body)
@@ -116,15 +102,6 @@ struct CommitComposer: View {
             ConventionalCommitTemplate(current: draft.wrappedValue) { value in
                 showsConventional = false
                 draft.wrappedValue = value
-            }
-        }
-        .sheet(isPresented: $showsIssues) {
-            if let github, let name = github.name(repository) {
-                CommitIssuePicker(github: github, name: name) { number in
-                    let reference = "Refs #\(number)"
-                    draft.wrappedValue.details += (draft.wrappedValue.details.isEmpty ? "" : "\n\n") + reference
-                    showsIssues = false
-                }
             }
         }
         .alert("Replace Commit Draft?", isPresented: Binding(get: { replacement != nil }, set: {
@@ -187,27 +164,6 @@ struct CommitComposer: View {
         .fixedSize()
     }
 
-    private func githubActions(_ github: GitHubStore, name: String, branch: String) -> some View {
-        let pulls = github.feeds[name]?[.pulls]?.items ?? []
-        let pull = pulls.first { $0.state == "open" && $0.head?.ref == branch && $0.head?.repo?.full_name == name }
-        let run = github.feeds[name]?[.runs]?.items.first { $0.head_branch == branch }
-        return Menu {
-            Button(name) { github.open(name, .overview) }
-            if let pull {
-                Button("Open Pull Request #\(pull.number ?? 0)") { github.open(name, .pulls, item: pull) }
-            } else if repository.upstreamLabel != nil, repository.remote.divergence != nil, github.user != nil {
-                Button("Create Pull Request…") {
-                    github.open(name, .pulls)
-                    github.compose(.pull, repo: name, local: repository)
-                }.disabled(!github.canWrite(name, .pulls))
-            }
-            if let run { Button("Workflow · " + (run.conclusion ?? run.status ?? "Pending")) { github.open(name, .runs, item: run) } }
-            Button("Reference an Issue…") { showsIssues = true }
-        } label: {
-            Label(pull.map { "PR #\($0.number ?? 0)" } ?? "GitHub", systemImage: "point.3.connected.trianglepath.dotted")
-        }.fixedSize()
-    }
-
     private func load(_ draft: Binding<CommitDraft>, message: @escaping () async throws -> CommitDraft) {
         Task {
             do {
@@ -256,46 +212,5 @@ private struct ConventionalCommitTemplate: View {
         .padding(16).frame(width: 440)
         .onAppear { subject = current.summary }
         .onChange(of: suggestion, initial: true) { preview = suggestion }
-    }
-}
-
-private struct CommitIssuePicker: View {
-    let github: GitHubStore
-    let name: String
-    let insert: (Int) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @ViewState<String> private var search = ""
-
-    var body: some View {
-        let issues = github.feeds[name]?[.issues]?.items.filter {
-            $0.state == "open" && (search.isEmpty || ($0.title ?? "").localizedStandardContains(search) ||
-                String($0.number ?? 0).contains(search))
-        } ?? []
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Search Open Issues", text: $search)
-            if issues.isEmpty {
-                ContentUnavailableView("No Matching Issues", systemImage: "list.bullet",
-                    description: Text("Browse or refresh open issues in the GitHub Dashboard."))
-            } else {
-                List(issues, id: \.key) { issue in
-                    if let number = issue.number {
-                        Button("#\(number)  \(issue.title ?? "Untitled")") { insert(number) }
-                            .contextMenu {
-                                Button("Copy Issue Title") { LookoutClipboard.copy(issue.title ?? "") }
-                                if let url = issue.html_url {
-                                    Button("Copy Issue URL") { LookoutClipboard.copy(url) }
-                                }
-                            }
-                    }
-                }
-            }
-            HStack {
-                Button("Browse GitHub Issues") { dismiss(); github.open(name, .issues) }
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-        }
-        .padding(14)
-        .frame(width: 540, height: 390)
     }
 }

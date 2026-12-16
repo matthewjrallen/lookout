@@ -3,14 +3,13 @@ import LookoutCore
 import SwiftUI
 
 enum BranchPage {
-    case branches, stashes, review(BranchRequest), issue(IssueBranchSource), commit(InspectedCommit)
+    case branches, stashes, review(BranchRequest), commit(InspectedCommit)
 
     var title: String {
         switch self {
         case .branches: "Branch Manager"
         case .stashes: "Stash Manager"
         case .review(let request): request.action.rawValue
-        case .issue: "Create Branch from Issue"
         case .commit(let commit): "Inspect Commit · " + commit.shortHash
         }
     }
@@ -18,7 +17,6 @@ enum BranchPage {
 
 @MainActor
 final class BranchWindows: NSObject, NSWindowDelegate {
-    weak var github: GitHubStore?
     let monitor: Monitor
     let preferences: Preferences
     let queue: GitOperationQueue
@@ -51,7 +49,7 @@ final class BranchWindows: NSObject, NSWindowDelegate {
         handoff()
         let review: Bool
         switch page {
-        case .review, .issue: review = true
+        case .review: review = true
         default: review = false
         }
         let key = repository.notificationID + (review ? UUID().uuidString : page.title)
@@ -64,13 +62,10 @@ final class BranchWindows: NSObject, NSWindowDelegate {
                               backing: .buffered, defer: false)
         let host = NSHostingController(rootView: ThemedScene(preferences: preferences) {
             switch page {
-            case .branches: BranchManager(initial: repository, windows: self).environment(github)
+            case .branches: BranchManager(initial: repository, windows: self)
             case .stashes: StashManager(initial: repository, windows: self)
             case .review(let request):
                 BranchConfirmation(repository: repository, windows: self, initial: request, close: { [weak window] in window?.close() })
-            case .issue(let source):
-                BranchConfirmation(repository: repository, windows: self, initial: .init(.create),
-                                   close: { [weak window] in window?.close() }, issueSource: source)
             case .commit(let commit):
                 InspectorCommitView(repository: repository.path, commit: commit, inspector: self.inspector,
                                     options: self.preferences.diffOptions, reload: 0, copy: { value, _ in LookoutClipboard.copy(value) })

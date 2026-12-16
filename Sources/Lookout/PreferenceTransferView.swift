@@ -18,7 +18,7 @@ struct PreferenceTransferView: View {
             Section("Transfer Preferences") {
                 Button("Export Preferences…", systemImage: "square.and.arrow.up") { choosingExport = true }
                 Button("Import Preferences…", systemImage: "square.and.arrow.down") { choosingImport = true }
-                Text("Lookout saves a versioned JSON file. It excludes credentials, GitHub content, source files, drafts and operation logs.")
+                Text("Lookout saves a versioned JSON file. It excludes credentials, source files, drafts and operation logs.")
                     .foregroundStyle(.secondary)
             }.disabled(busy)
             Section("Recovery") {

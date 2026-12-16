@@ -7,7 +7,7 @@ struct SettingsNavigationTests {
     @Test func categoryLabelsSymbolsAndKeywords() {
         let pages = SettingsNavigation.Page.allCases
         #expect(pages.map(\.title) == [
-            "General", "Appearance", "Monitoring", "Exclusions", "Developer Tools", "Git Operations", "GitHub",
+            "General", "Appearance", "Monitoring", "Exclusions", "Developer Tools", "Git Operations",
             "Branches & Stashes", "Repositories", "Keyboard Shortcuts", "Notifications", "Import & Export", "Updates"
         ])
         for page in pages {
