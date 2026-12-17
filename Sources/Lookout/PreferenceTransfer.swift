@@ -12,7 +12,7 @@ struct PreferenceTransfer {
 
     func capture(_ categories: Set<PreferenceCategory>, recovery: Bool = false) -> PreferenceArchive {
         var archive = PreferenceArchive(lookoutVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-            as? String ?? "0.7.1")
+            as? String ?? "0.7.2")
         if categories.contains(.appearance) {
             archive.appearance = .init(theme: preferences.appearance, accessibility: preferences.statusAccessibility,
                                        menuBarIcon: preferences.menuBarIcon, showsAttentionCount: preferences.showCount)
@@ -134,7 +134,10 @@ struct PreferenceTransfer {
                 var value = record.appearance
                 if let group = value.group { value.group = groupMap[group] ?? group }
                 value.tags = value.tags.map { Set($0.map { tagMap[$0] ?? $0 }) }
-                if case .image(let id) = value.icon { value.icon = icons[id].map(RepositoryIcon.image) ?? .automatic }
+                if case .image(let id) = value.icon {
+                    value.icon = icons[id].map(RepositoryIcon.image) ?? .automatic
+                    if icons[id] == nil { value.iconOrigin = nil }
+                }
                 personalisations[target] = value
                 monitoring[target] = record.monitoring
                 if let position = record.manualPosition { order.append((target, position)) }

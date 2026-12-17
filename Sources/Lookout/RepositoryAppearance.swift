@@ -17,21 +17,49 @@ extension Color {
     }
 }
 
+extension Notification.Name {
+    static let repositoryIconRescanned = Notification.Name("repositoryIconRescanned")
+}
+
 struct RepositoryIdentityIcon: View {
     let path: String
     let appearance: RepositoryPersonalisation
+    var websites = RepositoryWebsites()
     var size: CGFloat = 24
     var showsColour = true
-    @Environment(\.themePalette) private var palette
     @ViewState<Data?> private var bitmap = nil
+    @ViewState<Int> private var revision = 0
 
     private struct Request: Equatable {
         let path: String
         let icon: RepositoryIcon
+        let websites: RepositoryWebsites
+        let revision: Int
     }
 
     var body: some View {
-        let accent = (showsColour ? Color(repositoryHex: appearance.colour) : nil) ?? palette.secondaryAccent
+        RepositoryIconArtwork(bitmap: bitmap, icon: appearance.icon, colour: showsColour ? appearance.colour : nil, size: size)
+            .task(id: Request(path: path, icon: appearance.icon, websites: websites, revision: revision)) {
+                let data = await RepositoryIconLibrary.shared.displayData(appearance.icon, path: path, websites: websites)
+                if !Task.isCancelled { bitmap = data }
+            }
+            .onChange(of: appearance.icon) { _, _ in bitmap = nil }
+            .onChange(of: path) { _, _ in bitmap = nil }
+            .onReceive(NotificationCenter.default.publisher(for: .repositoryIconRescanned)) { notification in
+                if appearance.icon == .automatic, notification.object as? String == path { revision += 1 }
+            }
+    }
+}
+
+struct RepositoryIconArtwork: View {
+    let bitmap: Data?
+    var icon: RepositoryIcon = .automatic
+    var colour: String?
+    var size: CGFloat = 24
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        let accent = Color(repositoryHex: colour) ?? palette.secondaryAccent
         Group {
             if let bitmap, let image = NSImage(data: bitmap) {
                 Image(nsImage: image).resizable().scaledToFit().padding(3)
@@ -43,18 +71,32 @@ struct RepositoryIdentityIcon: View {
         .frame(width: size, height: size)
         .background(accent.opacity(0.25), in: RoundedRectangle(cornerRadius: size / 4))
         .accessibilityHidden(true)
-        .task(id: Request(path: path, icon: appearance.icon)) {
-            bitmap = nil
-            let data = await RepositoryIconLibrary.shared.displayData(appearance.icon, path: path)
-            if !Task.isCancelled { bitmap = data }
-        }
     }
 
     private var symbol: String {
-        if case .symbol(let name) = appearance.icon, NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
+        if case .symbol(let name) = icon, NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
             return name
         }
         return "folder"
+    }
+}
+
+enum RepositoryIconChoice: Equatable {
+    case automatic
+    case image(RepositoryIconCandidate)
+    case symbol(String)
+
+    var icon: RepositoryIcon {
+        switch self {
+        case .automatic: .automatic
+        case .image(let candidate): .image(candidate.id)
+        case .symbol(let name): .symbol(name)
+        }
+    }
+
+    var origin: RepositoryIconOrigin? {
+        if case .image(let candidate) = self { return candidate.origin }
+        return nil
     }
 }
 
@@ -63,12 +105,26 @@ struct RepositoryAppearanceEditor: View {
     let preferences: Preferences
     let close: () -> Void
     @ViewState<RepositoryPersonalisation> private var draft = RepositoryPersonalisation()
-    @ViewState<Bool> private var showsIcons = false
-    @ViewState<Bool> private var importingIcon = false
-    @ViewState<Bool> private var processing = false
+    @ViewState<RepositoryIconChoice?> private var choice = nil
+    @ViewState<Bool> private var choosing = false
+    @ViewState<Bool> private var saving = false
     @ViewState<String?> private var error = nil
 
+    private var websites: RepositoryWebsites { preferences.websites(for: repository) }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if choosing {
+                RepositoryIconPicker(repository: repository, appearance: draft, websites: websites, display: preferences.repositoryDisplay,
+                                     initial: choice, choose: { choice = $0; choosing = false }, cancel: { choosing = false })
+            } else {
+                editor
+            }
+        }
+        .onAppear { draft = preferences.personalisation(for: repository) }
+    }
+
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Personalise Repository").font(.title2.bold())
             VStack(alignment: .leading, spacing: 2) {
@@ -79,16 +135,6 @@ struct RepositoryAppearanceEditor: View {
                 HStack {
                     TextField("Display name", text: $draft.name, prompt: Text(repository.name))
                     Button("Restore Original Name") { draft.name = "" }.disabled(draft.name.isEmpty)
-                }
-                LabeledContent("Icon") {
-                    HStack {
-                        Button("Choose Symbol…") { showsIcons = true }
-                            .popover(isPresented: $showsIcons) {
-                                RepositorySymbolPicker { draft.icon = .symbol($0); showsIcons = false }
-                            }
-                        Button("Import Image…") { importingIcon = true }.disabled(processing)
-                        Button("Reset to Default") { draft.icon = .automatic }.disabled(draft.icon == .automatic || processing)
-                    }
                 }
                 RepositoryColourPicker(colour: $draft.colour, allowsThemeAccent: true)
                 Picker("Group", selection: $draft.group) {
@@ -107,46 +153,86 @@ struct RepositoryAppearanceEditor: View {
                     }
                 }
             }
+            .disabled(saving)
             HStack {
-                RepositoryIdentityIcon(path: repository.path, appearance: draft, size: 30)
-                VStack(alignment: .leading) {
-                    Text(draft.customName ?? repository.name).font(.headline).lineLimit(1)
-                    Text(repository.branchTitle).font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Repository icon").font(.subheadline.weight(.medium))
+                Text((choice?.icon ?? draft.icon) == .automatic ? "Automatic" : "Manual")
+                    .foregroundStyle(.secondary)
                 Spacer()
-            }.padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityElement(children: .combine).accessibilityLabel("Repository row preview")
+                Button("Choose Repository Icon…") { choosing = true }
+            }
+            .disabled(saving)
+            RepositoryIconRowPreview(repository: repository, appearance: draft, display: preferences.repositoryDisplay) { size in
+                if case .image(let candidate) = choice {
+                    RepositoryIconArtwork(bitmap: candidate.png,
+                                          colour: preferences.repositoryDisplay.showsColours ? draft.colour : nil, size: size)
+                } else {
+                    RepositoryIdentityIcon(path: repository.path, appearance: previewAppearance, websites: websites, size: size,
+                                           showsColour: preferences.repositoryDisplay.showsColours)
+                }
+            }
             if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
             HStack {
-                Button("Reset to Defaults") { draft = .init() }.disabled(processing)
+                Button("Reset to Defaults") { draft = .init(); choice = nil }.disabled(saving)
                 Spacer()
-                if processing { ProgressView().controlSize(.small) }
-                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    preferences.setPersonalisation(draft, for: repository)
-                    close()
-                }
-                .keyboardShortcut(.defaultAction).disabled(processing)
+                if saving { ProgressView().controlSize(.small) }
+                Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction).disabled(saving)
+                Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(saving)
             }
         }
         .padding(22).frame(width: 575)
-        .onAppear { draft = preferences.personalisation(for: repository) }
-        .fileImporter(isPresented: $importingIcon,
-                      allowedContentTypes: [.png, .jpeg, UTType("com.apple.icns") ?? .image, UTType("com.microsoft.ico") ?? .image]) { result in
-            guard case .success(let url) = result else { return }
-            processing = true
-            Task {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer {
-                    if scoped { url.stopAccessingSecurityScopedResource() }
-                    processing = false
-                }
-                do {
-                    draft.icon = .image(try await RepositoryIconLibrary.shared.importFile(url))
-                    error = nil
-                } catch { self.error = error.localizedDescription }
+    }
+
+    private var previewAppearance: RepositoryPersonalisation {
+        var value = draft
+        if let choice { value.icon = choice.icon; value.iconOrigin = choice.origin }
+        return value
+    }
+
+    private func save() {
+        let value = previewAppearance
+        guard case .image(let candidate) = choice else {
+            preferences.setPersonalisation(value, for: repository)
+            close()
+            return
+        }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                _ = try await RepositoryIconLibrary.shared.storeCandidate(candidate)
+                preferences.setPersonalisation(value, for: repository)
+                close()
+            } catch {
+                self.error = error.localizedDescription
             }
         }
+    }
+}
+
+struct RepositoryIconRowPreview<Artwork: View>: View {
+    let repository: Repository
+    let appearance: RepositoryPersonalisation
+    let display: RepositoryDisplayPreferences
+    @ViewBuilder let artwork: (CGFloat) -> Artwork
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 7) {
+            artwork(display.mode == .compact ? 17 : display.mode == .expanded ? 31 : 24)
+            VStack(alignment: .leading, spacing: display.mode == .compact ? 2 : 4) {
+                Text(appearance.customName ?? repository.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Label(repository.branchTitle, systemImage: "arrow.triangle.branch")
+                    .font(.caption).foregroundStyle(palette.secondaryText)
+            }
+            Spacer()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.border.opacity(0.55)) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Repository row preview, \(appearance.customName ?? repository.name), \(repository.branchTitle)")
     }
 }
 

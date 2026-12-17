@@ -315,3 +315,11 @@ The local DMG is ad-hoc signed and unnotarised. Packaged menu bar interaction, p
 ## Back to basics in 0.7.1
 
 Run `scripts/test.sh`, then `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel` in a logged-in macOS session. Use `LOOKOUT_SCREENSHOT_DIR` for isolated window captures. Git Actions tests cover overlapping local and remote states, active writes, stale checks, detached and unborn branches, and linked worktrees. Use disposable repositories and bare remotes for end-to-end checks.
+
+## Repository icon discovery in 0.7.2
+
+Run `scripts/test.sh` and `LOOKOUT_NATIVE_TEST=1 scripts/test.sh --no-parallel`. The icon tests use temporary project trees, asset catalogues, generated images and fixture HTTP responses. They cover local discovery and preference order, theme candidates, out-of-tree symlinks, website declarations and manifest URLs, response limits, offline fallback, manual persistence, scoped cache invalidation and archive compatibility.
+
+In a disposable packaged-app profile, open **Personalise Repository → Choose Repository Icon** in Light and Dark appearance. Resize the selection window and review the source labels and thumbnail dimensions. Select a thumbnail, check the preview, cancel and reopen to verify the original selection remains. Rescan configured development and production URLs, confirm and save an image, then remove its source and restart Lookout. Check that it remains visible in Compact, Standard and Expanded rows. Switch back with **Restore Automatic**.
+
+The native picker capture uses a temporary repository with an Apple Touch Icon, favicon and WordPress theme icon. See the [Light capture](releases/screenshots/0.7.2-icon-picker-light.png) and [Dark capture with an alternate icon selected](releases/screenshots/0.7.2-icon-picker-dark.png).

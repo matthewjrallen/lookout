@@ -50,6 +50,47 @@ struct PreferenceArchiveTests {
         #expect(defaults.string(forKey: "commitDraft.secret") == "hidden test credential")
     }
 
+    @Test func chosenImagesAndOriginsRoundTripThroughPreferenceTransfer() async throws {
+        let key = "Lookout.IconArchive." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        let root = FileManager.default.temporaryDirectory.appending(path: key, directoryHint: .isDirectory)
+        defer { defaults.removePersistentDomain(forName: key); try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appending(path: "favicon.png")
+        let png = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8boAAAAASUVORK5CYII="))
+        try png.write(to: file)
+        let originalLibrary = RepositoryIconLibrary(directory: root.appending(path: "original"))
+        let candidate = try await originalLibrary.importCandidate(file)
+        let identifier = try await originalLibrary.storeCandidate(candidate)
+        let repository = Repository(path: root.path)
+        let preferences = Preferences(defaults: defaults)
+        let monitor = Monitor(preferences: preferences)
+        let io = PreferenceArchiveIO(recoveryURL: root.appending(path: "recovery.json"))
+        let apps = DeveloperApplications(defaults: defaults)
+        var appearance = RepositoryPersonalisation()
+        appearance.icon = .image(identifier)
+        appearance.iconOrigin = candidate.origin
+        preferences.setPersonalisation(appearance, for: repository)
+        let sender = PreferenceTransfer(preferences: preferences, monitor: monitor, applications: apps, io: io,
+                                        iconLibrary: originalLibrary)
+        let archive = sender.capture([.repositories])
+        let destination = root.appending(path: "archive.json")
+        try await io.encode(archive, library: originalLibrary).write(to: destination)
+        try FileManager.default.removeItem(at: file)
+        let decoded = try await io.read(destination)
+        #expect(decoded.repositories?.first?.appearance.iconOrigin == candidate.origin)
+        #expect(decoded.icons?[identifier] == candidate.png)
+
+        let incoming = RepositoryIconLibrary(directory: root.appending(path: "incoming"))
+        let receiver = PreferenceTransfer(preferences: preferences, monitor: monitor, applications: apps, io: io,
+                                          iconLibrary: incoming)
+        preferences.setPersonalisation(.init(), for: repository)
+        try await receiver.apply(decoded, categories: [.repositories], mapping: [:], folders: [], replace: true, recovery: true)
+        #expect(preferences.personalisation(for: repository) == appearance)
+        #expect(await incoming.displayData(appearance.icon, path: root.path) == candidate.png)
+    }
+
     @Test func rejectsDuplicateIDsUnsafeImagesAndUnsupportedVersions() throws {
         let source = Repository(path: "/Project/Repo")
         let item = PreferenceArchive.RepositoryRecord(id: source.notificationID, path: nil, remoteIdentities: [],

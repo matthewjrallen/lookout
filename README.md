@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.7.1 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.7.2 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -32,6 +32,12 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 - **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
 - **Automatic updates** — receive signed application updates through Sparkle from the first release.
 
+## Repository icons in 0.7.2
+
+In the resizable **Personalise Repository** window, open **Choose Repository Icon** to preview the recommended icon, browse discoveries by source, import an image or choose an SF Symbol. Select **Use Selected Icon**, then **Save**. A manually chosen image stays available offline and after the source moves or changes. **Restore Automatic** switches back to the recommendation.
+
+Lookout finds Apple Touch Icons, favicons, WordPress theme candidates, ICNS files and Xcode app icon assets. **Rescan Icons** refreshes local files and checks the development and production URLs saved in **Project Websites**. Website declarations can identify the Site Icon used by a running WordPress site. Local theme candidates include their theme paths for manual review.
+
 ## Git Actions in 0.7.1
 
 Click the branch-and-arrow button beside the Inspector to fetch, pull, push, publish a branch, compose a commit, stash changes or open the branch and stash managers. Unavailable actions stay visible. Click the current branch to search and switch branches. Click the repository name to expand the developer toolbar.
@@ -40,7 +46,7 @@ Lookout intentionally retired its GitHub API integration in 0.7.1. Repository mo
 
 ## Personalisation and organisation in 0.7.0
 
-Use **More → Personalise Repository** or the paintbrush in the Repository Inspector to change a display name, icon and accent colour. Choose an SF Symbol, import a PNG, JPEG, ICO or ICNS file, or let Lookout check common local project icon locations. The Inspector retains the original folder name and path.
+Use **More → Personalise Repository** or the paintbrush in the Repository Inspector to change a display name, icon and accent colour. Choose an SF Symbol, import an image or use the automatic recommendation. The Inspector retains the original folder name and path.
 
 Use **Settings → Repositories → Manage Repositories** to define groups and Lookout tags, organise multiple selected repositories and reorder groups. A repository can be in one group and have several tags. Deleting a group moves its repositories to Ungrouped. Switch between Git Status, Custom Groups, Parent Folder, No Grouping and Monitored Folder. Sort by name, status, activity, modifications, file or commit counts, or use a custom order.
 
@@ -213,7 +219,7 @@ Ad-hoc signed previews may require first-launch approval in **System Settings �
 
 ### Known limitations
 
-Discovery skips symbolic links inside monitored folders. Permission failures and disconnected volumes may delay discovery until a later scan. Lookout can preserve pause and exclusion settings for moves when the filesystem provides a stable identity. Remote checks can take longer on slow networks, and shallow histories may limit comparisons. Lookout keeps the last available remote information marked stale after a failed fetch.
+Discovery skips symbolic links inside monitored folders. Permission failures and disconnected volumes may delay discovery until a later scan. Lookout can preserve pause and exclusion settings for moves when the filesystem provides a stable identity. Remote checks can take longer on slow networks, and shallow histories may limit comparisons. Lookout keeps the last available remote information marked stale after a failed fetch. Repository icons support PNG, JPEG, WebP, ICO and ICNS. SVG icons and icons that require browser scripts or authentication are unavailable.
 
 ### Build from source
 
@@ -240,6 +246,7 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.6.5](#065--commit-and-working-tree-management) | Commit and working tree management |
 | [0.7.0](#070--personalisation-and-organisation) | Personalisation and organisation |
 | [0.7.1](#071--back-to-basics) | Back to basics |
+| [0.7.2](#072--improved-repository-icon-discovery) | Improved repository icon discovery |
 | [0.8.0](#080--performance-and-reliability) | Performance and reliability |
 | [0.9.0](#090--workflow-and-usability) | Workflow and usability |
 | [1.0.0](#100--stable-public-release) | Stable public release |
@@ -427,6 +434,10 @@ Make the interface adaptable to different workflows.
 ### 0.7.1 — Back to basics
 
 Retire the GitHub API client and consolidate repository commands in one native Git Actions menu.
+
+### 0.7.2 — Improved repository icon discovery
+
+Browse bounded local and explicitly requested website discoveries in a native picker. Preview a recommendation or save an offline manual icon.
 
 ### 0.8.0 — Performance and reliability
 

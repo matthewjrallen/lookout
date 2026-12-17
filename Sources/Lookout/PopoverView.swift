@@ -426,7 +426,8 @@ struct PopoverView: View {
             HStack(spacing: 4) {
                 RepositoryRow(repository: repository, favourite: favourite, expanded: expanded,
                               branches: preferences.branches.selectors ? branches : nil,
-                              counts: preferences.branches.showCounts, appearance: appearance, display: display) {
+                              counts: preferences.branches.showCounts, appearance: appearance,
+                              websites: preferences.websites(for: repository), display: display) {
                     interaction.focusedRepository = repository.id
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                         interaction.expandedRepository = expanded ? nil : repository.id
@@ -780,6 +781,7 @@ private struct RepositoryRow: View {
     let branches: BranchWindows?
     let counts: Bool
     let appearance: RepositoryPersonalisation
+    let websites: RepositoryWebsites
     let display: RepositoryDisplayPreferences
     let toggle: () -> Void
     @ViewState<Bool> private var selecting = false
@@ -855,7 +857,7 @@ private struct RepositoryRow: View {
     private var titleLine: some View {
         HStack(spacing: 7) {
             if display.showsIcons {
-                RepositoryIdentityIcon(path: repository.path, appearance: appearance,
+                RepositoryIdentityIcon(path: repository.path, appearance: appearance, websites: websites,
                                        size: display.mode == .compact ? 17 : display.mode == .expanded ? 31 : 24,
                                        showsColour: display.showsColours)
             }

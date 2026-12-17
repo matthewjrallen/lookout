@@ -107,7 +107,7 @@ struct RepositoryOrganisationView: View {
         return List(ordered, id: \.notificationID, selection: $selection) { repository in
             let appearance = preferences.personalisation(for: repository)
             HStack {
-                RepositoryIdentityIcon(path: repository.path, appearance: appearance)
+                RepositoryIdentityIcon(path: repository.path, appearance: appearance, websites: preferences.websites(for: repository))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(appearance.customName ?? repository.name).font(.headline).lineLimit(1)
                     Text(repository.path).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)

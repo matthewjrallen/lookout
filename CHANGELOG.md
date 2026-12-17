@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.2 — Improved repository icon discovery
+
+- Choose a repository icon in a native picker with a row preview, recommendations, source details, image import and SF Symbols.
+- Discover local touch icons, favicons, WordPress theme candidates and macOS app icon assets. Rescan configured development and production websites on request.
+- Keep chosen images available offline and include them in preference archives. Add WebP support alongside PNG, JPEG, ICO and ICNS.
+
 ## 0.7.1 — Back to basics
 
 - Open the native Git Actions menu beside each repository’s Inspector to fetch, pull, push, publish, commit, stash or manage branches and stashes. Unavailable actions stay visible.

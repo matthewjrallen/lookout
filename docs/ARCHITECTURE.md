@@ -10,7 +10,17 @@ Overlapping roots share canonical working-tree paths. Readable scans remove dele
 
 Lookout retains the existing UserDefaults keys for folders, membership, refresh intervals, menu bar count and Sparkle preferences. It adds keys for directory rules, paused and excluded working trees, and the filesystem event toggle. Only paused repositories persist a cached Git status. Launch at Login reads the system’s registration state through `SMAppService.mainApp`.
 
-Repository customisations and monitoring overrides use the same opaque working-tree identity as notification routing. A UUID identifies each group and Lookout tag. A working tree stores one optional group UUID and a set of tag UUIDs. Groups keep their persisted order, and synthetic section identifiers keep expansion independent of repository row identity. A profile from 0.6.5 defaults to Standard rows, its existing grouping choice and inherited monitoring intervals. Content-addressed PNG files live in Application Support. Automatic icon discovery uses a bounded cache with local resources.
+Repository customisations and monitoring overrides use the same opaque working-tree identity as notification routing. A UUID identifies each group and Lookout tag. A working tree stores one optional group UUID and a set of tag UUIDs. Groups keep their persisted order, and synthetic section identifiers keep expansion independent of repository row identity. A profile from 0.6.5 defaults to Standard rows, its existing grouping choice and inherited monitoring intervals. Content-addressed PNG files live in Application Support.
+
+## Repository icon discovery
+
+The repository icon library runs outside the main actor and the Git monitor. It caches successful and empty local results by repository path. The scanner opens directory entries relative to the resolved root, skips symlinks and common dependency and build directories, and caps depth, directory entries, image decodes and time spent traversing. Xcode app icon sets use macOS or universal image entries from `Contents.json`. WordPress theme images retain their project-relative theme path and appear as manual alternatives.
+
+Automatic selection prefers suitable local Apple Touch Icons, high-quality local favicons and site icons, and then macOS app icons. App assets take priority for recognised application projects. Previously found website images rank next, followed by local ICO or other small local icons and the folder symbol. Each group ranks square images and then larger dimensions first.
+
+Only **Rescan Icons** requests website resources. A scan checks the configured development and production addresses separately with ephemeral, bounded HTTP requests and standard TLS validation. It parses icon declarations and web manifests as text, accepts linked HTTP(S) resources and uses the conventional root favicon as a fallback. It limits redirects and omits cookies, stored credentials and authentication challenges. The most recent usable icon from each website is cached on disk per repository and address. A failed scan retains that copy.
+
+ImageIO validates PNG, JPEG, WebP, ICO and ICNS, selects the best suitable ICO or ICNS representation, and produces bounded PNG thumbnails up to 128 pixels per side with transparency. SHA-256 identifies thumbnail content and collapses duplicates within each source while retaining distinct website and theme origins. Confirmed manual images continue to use content-addressed Application Support storage. Optional origin metadata survives preference transfers.
 
 ## Local monitoring
 
