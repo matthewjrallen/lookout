@@ -264,8 +264,17 @@ struct GitOperationsWindowTests {
         let status = try #require(LookoutNativeCapture.point(of: "1 to pull", in: window))
         let expandedTitle = try #require(LookoutNativeCapture.point(of: "Field Notes", in: window))
         let controlY = (expandedTitle.y + status.y) / 2
-        try button(at: CGPoint(x: 411, y: controlY)).performClick(nil)
-        try button(at: CGPoint(x: 430, y: controlY)).performClick(nil)
+        let root = try #require(window.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let controls = descendants(root)
+        let menu = try #require(controls.compactMap { $0 as? NSPopUpButton }.first {
+            $0.toolTip == "Git Actions" && $0.item(withTitle: "Pull")?.isEnabled == true
+        })
+        let pull = try #require(menu.item(withTitle: "Pull"))
+        let menuFrame = menu.convert(menu.bounds, to: root)
+        let inspectorButton = try button(at: CGPoint(x: menuFrame.minX - 10, y: controlY))
+        inspectorButton.performClick(nil)
+        NSApp.sendAction(try #require(pull.action), to: pull.target, from: pull)
         try await waitFor { inspected == [first.id] && requested == [.pull] }
         #expect(toolbarBelow("Field Notes"))
         try click("1 to pull")

@@ -59,11 +59,17 @@ final class MacNotificationDelivery: NSObject, NotificationDelivery, UNUserNotif
 
     func install() {
         center.delegate = self
-        center.getPendingNotificationRequests { [center] requests in
-            center.removePendingNotificationRequests(withIdentifiers: requests.filter { $0.content.categoryIdentifier == "github" }.map(\.identifier))
+        center.getPendingNotificationRequests { requests in
+            let retired = requests.filter { $0.content.categoryIdentifier == "github" }
+            if !retired.isEmpty {
+                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: retired.map(\.identifier))
+            }
         }
-        center.getDeliveredNotifications { [center] notifications in
-            center.removeDeliveredNotifications(withIdentifiers: notifications.map(\.request).filter { $0.content.categoryIdentifier == "github" }.map(\.identifier))
+        center.getDeliveredNotifications { notifications in
+            let retired = notifications.map(\.request).filter { $0.content.categoryIdentifier == "github" }
+            if !retired.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: retired.map(\.identifier))
+            }
         }
         center.setNotificationCategories([
             UNNotificationCategory(identifier: LocalNotification.Target.repository.rawValue, actions: [

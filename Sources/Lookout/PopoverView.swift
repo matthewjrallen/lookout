@@ -29,7 +29,6 @@ struct PopoverView: View {
     var branches: BranchWindows? = nil
     var personalise: ((Repository) -> Void)? = nil
 
-    @Environment(GitHubStore.self) private var github: GitHubStore?
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState<Feedback?> private var feedback: Feedback?
@@ -151,10 +150,6 @@ struct PopoverView: View {
                     .font(.caption).foregroundStyle(palette.secondaryText)
             }
             Spacer()
-            if let github, github.settings.enabled && github.settings.button {
-                Button { github.open() } label: { Image(systemName: "point.3.connected.trianglepath.dotted").frame(width: 20, height: 20) }
-                    .help("GitHub Dashboard").accessibilityLabel("GitHub Dashboard")
-            }
             Button(action: monitor.refresh) {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
@@ -447,25 +442,21 @@ struct PopoverView: View {
                 .fixedSize()
                 .help("Inspect Repository (⌘I)")
                 .accessibilityLabel("Inspect \(preferences.displayName(for: repository))")
-                if let branches, repository.offersPublish, preferences.gitOperations.showsContextualActions {
-                    Button { branches.show(.review(.init(.publish)), repository) } label: {
-                        Image(systemName: "arrow.up.circle").foregroundStyle(palette.git(.outgoing))
-                    }.buttonStyle(.borderless).disabled(branches.queue.isBusy)
-                    .help("Publish Branch…").accessibilityLabel("Publish Branch")
-                } else if let gitOperations, preferences.gitOperations.showsContextualActions,
-                   let counts = repository.remote.divergence, !counts.isDiverged, !repository.isPaused, !repository.isUnavailable {
-                    if counts.behind > 0, repository.tree?.isClean == true {
-                        contextualAction(.pull, repository: repository, busy: gitOperations.isBusy)
-                    } else if counts.ahead > 0 {
-                        contextualAction(.push, repository: repository, busy: gitOperations.isBusy)
+                GitActionsMenu(repository: repository, busy: gitOperations?.isBusy ?? false) { action in
+                    switch action {
+                    case .fetch: performGitAction(.fetch, repository)
+                    case .pull: performGitAction(.pull, repository)
+                    case .push: performGitAction(.push, repository)
+                    case .publish: branches?.show(.review(.init(.publish)), repository)
+                    case .commit: commitChanges?(repository)
+                    case .stash: branches?.show(.review(.init(.stash)), repository)
+                    case .branches: branches?.show(.branches, repository)
+                    case .stashes: branches?.show(.stashes, repository)
                     }
                 }
+                .frame(width: 34, height: 22)
             }
             .padding(.trailing, 6)
-            if display.showsGitHub, let github, github.user != nil,
-               showsDetails || (display.mode == .standard && github.settings.collapsed) {
-                GitHubIndicators(store: github, repository: repository)
-            }
             if display.showsTags, showsDetails, let tags = appearance.tags, !tags.isEmpty {
                 repositoryTags(tags)
             }
@@ -490,15 +481,6 @@ struct PopoverView: View {
             if tags.count > 4 { Text("+\(tags.count - 4)").accessibilityLabel("\(tags.count - 4) more tags") }
             Spacer(minLength: 0)
         }.font(.caption2).padding(.horizontal, 10).padding(.bottom, 6)
-    }
-
-    private func contextualAction(_ action: GitAction, repository: Repository, busy: Bool) -> some View {
-        Button { performGitAction(action, repository) } label: {
-            Image(systemName: action.symbol).foregroundStyle(action.tint(in: palette))
-        }
-        .buttonStyle(.borderless).fixedSize().disabled(busy)
-        .help(action.rawValue + " commits")
-        .accessibilityLabel(action.rawValue + " commits in " + repository.name)
     }
 
     private func applicationAction(_ kind: DeveloperApplicationKind, repository: Repository, iconOnly: Bool = false) -> some View {
@@ -530,20 +512,6 @@ struct PopoverView: View {
                     .disabled(!canOpen(repository))
             }
             toolbarItem("Remote") { toolbarRemoteAction(repository) }
-            if let github, let name = github.name(repository) {
-                toolbarItem("GitHub") {
-                    Menu {
-                        GitHubRepositoryDestinations(store: github, name: name)
-                    } label: {
-                        Label("GitHub", systemImage: "point.3.connected.trianglepath.dotted").labelStyle(.iconOnly)
-                    } primaryAction: {
-                        github.open(name, .overview)
-                    }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    .help("Open GitHub Dashboard for " + repository.name + ". Use the arrow for destinations.")
-                    .accessibilityIdentifier("repository-github-action")
-                }
-            }
             toolbarItem("Copy") {
                 Menu {
                     clipboardActions(repository)
@@ -601,38 +569,22 @@ struct PopoverView: View {
     }
 
     @ViewBuilder private func repositoryActions(_ repository: Repository, favourite: Bool, contextMenu: Bool = false) -> some View {
-        Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
-        if let commitChanges, repository.tree?.isClean == false {
-            Button { commitChanges(repository) } label: {
-                Label("Commit Changes…", systemImage: "checkmark.circle")
+        if contextMenu {
+            Button { inspect(repository) } label: { Label("Inspect Repository", systemImage: "info.circle") }
+            applicationAction(.editor, repository: repository)
+            applicationAction(.terminal, repository: repository)
+            Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }
+                .disabled(!canOpen(repository))
+            remoteAction("Open Remote Repository", repository: repository, symbol: "globe", url: { $0.webURL?.absoluteString }) {
+                if let url = URL(string: $0) { openWebsite(url) }
             }
-            .help("Review and commit working tree changes")
-        }
-        if let gitOperations {
+            clipboardActions(repository)
             Divider()
-            if let branches {
-                BranchCommands(windows: branches, repository: repository)
-                Divider()
-            }
-            GitRepositoryActions(repository: repository, isBusy: gitOperations.isBusy) { performGitAction($0, $1) }
         }
-        Divider()
-        applicationAction(.editor, repository: repository)
-        if !contextMenu { applicationAction(.terminal, repository: repository) }
-        Button { open(.finder, repository: repository) } label: { Label("Open in Finder", systemImage: "folder") }
-            .disabled(!canOpen(repository))
-        if contextMenu { applicationAction(.terminal, repository: repository) }
-        remoteAction("Open Remote Repository", repository: repository, symbol: "globe", url: { $0.webURL?.absoluteString }) {
-            if let url = URL(string: $0) { openWebsite(url) }
-        }
-        Divider()
-        GitHubRepositoryActions(repository: repository)
         websiteActions(repository).menuItems
         if let notifications {
             RepositoryNotificationMenu(repository: repository, preferences: preferences, service: notifications)
         }
-        Divider()
-        clipboardActions(repository)
         Divider()
         if let personalise {
             Button("Personalise Repository…", systemImage: "paintbrush") { personalise(repository) }
