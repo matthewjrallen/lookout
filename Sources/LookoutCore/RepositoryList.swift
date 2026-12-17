@@ -9,13 +9,20 @@ public enum RepositoryFilter: String, Codable, CaseIterable, Identifiable, Senda
     case incoming = "Commits to Pull"
     case diverged = "Diverged"
     case conflicts = "Conflicts"
-    case github = "GitHub Repositories"
     case current = "Up to Date"
     case favourites = "Favourites"
     case paused = "Paused"
     case unknown = "Unavailable or Unknown"
 
     public var id: Self { self }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let value = try container.decode(String.self)
+        if value == "GitHub Repositories" { self = .all }
+        else if let filter = Self(rawValue: value) { self = filter }
+        else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown repository filter.") }
+    }
 
     func includes(_ repository: Repository, favourite: Bool) -> Bool {
         switch self {
@@ -27,7 +34,6 @@ public enum RepositoryFilter: String, Codable, CaseIterable, Identifiable, Senda
         case .incoming: (repository.remote.divergence?.behind ?? 0) > 0
         case .diverged: repository.remote.divergence?.isDiverged == true
         case .conflicts: (repository.tree?.conflicts ?? 0) > 0
-        case .github: repository.remoteLinks.contains { $0.webURL?.host?.lowercased() == "github.com" }
         case .current: repository.isSynchronized
         case .favourites: favourite
         case .paused: repository.isPaused

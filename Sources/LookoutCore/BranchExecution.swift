@@ -3,8 +3,7 @@ import Foundation
 extension GitOperationService {
     func execute(_ approved: BranchPlan, in repository: Repository,
                  eligible: @Sendable () async -> Bool = { true },
-                 saved: @Sendable (String) async -> Void = { _ in },
-                 createdBranch: @Sendable (String) async -> Void = { _ in }) async -> GitOperationResult {
+                 saved: @Sendable (String) async -> Void = { _ in }) async -> GitOperationResult {
         var request = approved.request
         guard let executable = git.executable else { return .init(state: .failed, message: CheckIssue.gitUnavailable.label) }
         let path = repository.path
@@ -145,7 +144,6 @@ extension GitOperationService {
                 prefix += "Created the local branch. "
                 guard result.code == 0 else { return failure("Git reported an error. Check its configuration.") }
                 if tracks, await !verifiedTracking(request.name) { return failure("Could not verify the upstream. No switch was attempted.") }
-                await createdBranch(request.name)
                 if !request.switches { return .init(state: .succeeded, message: prefix) }
             }
             guard request.switches, let source = target.source,

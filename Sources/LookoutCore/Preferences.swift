@@ -76,9 +76,6 @@ public final class Preferences {
     public var branches: BranchPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(branches), forKey: "branches") }
     }
-    public var issueBranchNaming: IssueBranchNaming {
-        didSet { defaults.set(try? PropertyListEncoder().encode(issueBranchNaming), forKey: "issueBranchNaming") }
-    }
     public private(set) var personalisations: [String: RepositoryPersonalisation] {
         didSet { defaults.set(try? PropertyListEncoder().encode(personalisations), forKey: "repositoryPersonalisation") }
     }
@@ -211,19 +208,6 @@ public final class Preferences {
         if value.tags?.isEmpty == true { value.tags = nil }
         personalisations[repository.notificationID] = value == .init() ? nil : value
     }
-    public private(set) var branchIssues: [String: [String: BranchIssue]] {
-        didSet { defaults.set(try? PropertyListEncoder().encode(branchIssues), forKey: "branchIssues") }
-    }
-
-    public func issue(for repository: Repository, branch: String) -> BranchIssue? {
-        branchIssues[repository.notificationID]?[branch]
-    }
-
-    public func associate(_ issue: BranchIssue?, with repository: Repository, branch: String) {
-        var associations = branchIssues[repository.notificationID] ?? [:]
-        associations[branch] = issue
-        branchIssues[repository.notificationID] = associations.isEmpty ? nil : associations
-    }
     public var notifications: NotificationPreferences {
         didSet { defaults.set(try? PropertyListEncoder().encode(notifications), forKey: "notifications") }
     }
@@ -337,10 +321,6 @@ public final class Preferences {
             .flatMap { try? PropertyListDecoder().decode(RepositoriesFilter.self, from: $0) } ?? .init()
         personalisations = defaults.data(forKey: "repositoryPersonalisation")
             .flatMap { try? PropertyListDecoder().decode([String: RepositoryPersonalisation].self, from: $0) } ?? [:]
-        issueBranchNaming = defaults.data(forKey: "issueBranchNaming")
-            .flatMap { try? PropertyListDecoder().decode(IssueBranchNaming.self, from: $0) } ?? IssueBranchNaming()
-        branchIssues = defaults.data(forKey: "branchIssues")
-            .flatMap { try? PropertyListDecoder().decode([String: [String: BranchIssue]].self, from: $0) } ?? [:]
         self.defaults = defaults
         commitSettings = defaults.data(forKey: "commitSettings")
             .flatMap { try? PropertyListDecoder().decode(CommitSettings.self, from: $0) } ?? CommitSettings()

@@ -3,7 +3,7 @@ import SwiftUI
 @Observable
 final class SettingsNavigation {
     enum Page: String, CaseIterable, Identifiable {
-        case general, appearance, folders, exclusions, tools, git, github, branches, repositories, shortcuts, notifications, transfer, updates
+        case general, appearance, folders, exclusions, tools, git, branches, repositories, shortcuts, notifications, transfer, updates
 
         var id: String { rawValue }
 
@@ -14,7 +14,6 @@ final class SettingsNavigation {
             case .folders: "Monitoring"
             case .exclusions: "Exclusions"
             case .tools: "Developer Tools"
-            case .github: "GitHub"
             case .git: "Git Operations"
             case .branches: "Branches & Stashes"
             case .repositories: "Repositories"
@@ -32,7 +31,6 @@ final class SettingsNavigation {
             case .folders: ("waveform.path.ecg", .green)
             case .exclusions: ("folder.badge.minus", .orange)
             case .tools: ("chevron.left.forwardslash.chevron.right", .blue)
-            case .github: ("point.3.connected.trianglepath.dotted", .purple)
             case .git: ("arrow.triangle.branch", .orange)
             case .branches: ("archivebox.fill", .indigo)
             case .repositories: ("folder.fill", .teal)
@@ -50,7 +48,6 @@ final class SettingsNavigation {
             case .folders: "monitored folders add remove scan filesystem events local status remote fetch refresh intervals discovery"
             case .exclusions: "ignore paths directory names rules excluded repositories"
             case .tools: "preferred applications editor terminal browser"
-            case .github: "issues milestones pull requests actions workflows releases token CLI Codex"
             case .git: "quick actions bulk pull push publish default branch concurrent fetch operation history commits staging index draft templates signing diff"
             case .branches: "branch selector suggestions stale tip stash untracked staged index"
             case .repositories: "repository list sort group organisation manage tags compact expanded synchronised visibility favourites"

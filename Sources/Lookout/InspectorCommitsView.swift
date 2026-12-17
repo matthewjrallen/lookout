@@ -196,7 +196,7 @@ struct InspectorCommitsView: View {
                 }
                 InspectorCommitView(repository: repository.path, commit: commit, inspector: inspector,
                                     options: options, reload: reload, copy: copy, reuse: reuse,
-                                    remote: repository.preferredRemoteLink?.webURL)
+                                    remote: repository.preferredRemoteLink)
                     .id(commit.id)
             }
         } else if selection != nil && loaded == key {
@@ -216,7 +216,7 @@ struct InspectorCommitView: View {
     let reload: Int
     let copy: (String, String) -> Void
     var reuse: ((String) -> Void)? = nil
-    var remote: URL? = nil
+    var remote: RemoteLink? = nil
 
     @ViewState<CommitInspection?> private var detail: CommitInspection?
     @ViewState<String?> private var error: String?
@@ -240,8 +240,8 @@ struct InspectorCommitView: View {
                         Button("Abbreviated Hash") { copy(commit.shortHash, "Abbreviated hash copied") }
                         Button("Commit Message") { copy(detail.message, "Commit message copied") }
                         if let reuse { Button("Reuse Commit Message") { reuse(detail.message) } }
-                        if let remote, remote.host?.lowercased() == "github.com" {
-                            Link("Open Commit on GitHub", destination: remote.appendingPathComponent("commit").appendingPathComponent(commit.id))
+                        if let url = remote?.commitURL(commit.id) {
+                            Link("Open Commit in Browser", destination: url)
                         }
                     }
                     .fixedSize()

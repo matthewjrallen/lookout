@@ -54,7 +54,6 @@ struct InspectorDetailsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 diagnostics
-                GitHubRepositoryActions(repository: repository, inspector: true)
                 group("General") {
                     value("Repository", repository.name)
                     value("Repository Path", repository.path)
@@ -73,12 +72,13 @@ struct InspectorDetailsView: View {
                 }
                 group("Branch") {
                     value("Branch Name", repository.tree?.branch)
-                    if let branch = repository.tree?.branch, let issue = preferences.issue(for: repository, branch: branch) {
-                        LocalIssueLink(issue: issue)
-                    }
                     value("HEAD", repository.tree?.head, monospaced: true)
                     value("Detached HEAD", repository.tree.map { $0.branch == nil ? "Yes" : "No" })
                     value("Upstream Branch", repository.upstreamLabel)
+                    if let upstream = repository.remote.upstream,
+                       let url = repository.preferredRemoteLink?.branchURL(upstream: upstream) {
+                        Link("Open Upstream Branch in Browser", destination: url)
+                    }
                     value("Upstream Remote", repository.remote.upstream?.remote)
                     value("Ahead", repository.remote.divergence.map { String($0.ahead) })
                     value("Behind", repository.remote.divergence.map { String($0.behind) })

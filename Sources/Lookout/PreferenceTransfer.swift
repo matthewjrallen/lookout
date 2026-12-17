@@ -7,13 +7,12 @@ struct PreferenceTransfer {
     let preferences: Preferences
     let monitor: Monitor
     let applications: DeveloperApplications
-    let github: GitHubStore?
     var io = PreferenceArchiveIO.shared
     var iconLibrary = RepositoryIconLibrary.shared
 
     func capture(_ categories: Set<PreferenceCategory>, recovery: Bool = false) -> PreferenceArchive {
         var archive = PreferenceArchive(lookoutVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-            as? String ?? "0.7.0")
+            as? String ?? "0.7.1")
         if categories.contains(.appearance) {
             archive.appearance = .init(theme: preferences.appearance, accessibility: preferences.statusAccessibility,
                                        menuBarIcon: preferences.menuBarIcon, showsAttentionCount: preferences.showCount)
@@ -56,9 +55,8 @@ struct PreferenceTransfer {
             choices.snoozedUntil = [:]
             archive.notifications = choices
         }
-        if categories.contains(.github), let github { archive.github = .init(github.settings) }
         if categories.contains(.commits) {
-            archive.commits = .init(settings: preferences.commitSettings, issueNaming: preferences.issueBranchNaming)
+            archive.commits = .init(settings: preferences.commitSettings)
         }
         if categories.contains(.tools) {
             archive.developerApps = Dictionary(uniqueKeysWithValues: DeveloperApplicationKind.allCases.compactMap { kind in
@@ -81,10 +79,6 @@ struct PreferenceTransfer {
         var icons = [String: String]()
         if categories.contains(.repositories) {
             for (id, bytes) in archive.icons ?? [:] { icons[id] = try await iconLibrary.store(bytes) }
-        }
-        if categories.contains(.commits), let commits = archive.commits {
-            guard let example = commits.issueNaming.name(number: 42, title: "Review preferences", labels: []),
-                  await BranchIntelligence(git: GitClient()).isValidName(example) else { throw PreferenceArchiveError.invalid }
         }
         let approvedFolders = folders.intersection(Set(archive.monitoredFolders ?? []))
         let readable = await Task.detached(priority: .utility) {
@@ -185,12 +179,10 @@ struct PreferenceTransfer {
             notification.validate()
             preferences.notifications = notification
         }
-        if categories.contains(.github), let choices = archive.github, let github { choices.apply(to: &github.settings) }
         if categories.contains(.commits), let commits = archive.commits {
             var settings = commits.settings
             settings.remembersDrafts = preferences.commitSettings.remembersDrafts
             preferences.commitSettings = settings
-            preferences.issueBranchNaming = commits.issueNaming
         }
         if categories.contains(.tools), let bundleIDs = archive.developerApps {
             for kind in DeveloperApplicationKind.allCases {

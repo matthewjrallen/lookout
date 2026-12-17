@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import KeyboardShortcuts
@@ -10,7 +11,6 @@ enum PreferenceCategory: String, CaseIterable, Identifiable, Sendable {
     case repositories = "Repository Personalisation and Intervals"
     case monitoring = "Global Monitoring"
     case notifications = "Notifications"
-    case github = "GitHub Preferences"
     case commits = "Commit and Branch Preferences"
     case tools = "Developer Applications"
     case shortcuts = "Keyboard Shortcut"
@@ -30,7 +30,6 @@ struct PreferenceArchive: Codable, Sendable {
     var icons: [String: Data]?
     var monitoring: GlobalMonitoring?
     var notifications: NotificationPreferences?
-    var github: GitHubChoices?
     var commits: Commits?
     var developerApps: [String: String]?
     var keyboardShortcut: Shortcut?
@@ -69,51 +68,11 @@ struct PreferenceArchive: Codable, Sendable {
 
     struct Commits: Codable, Sendable {
         var settings: CommitSettings
-        var issueNaming: IssueBranchNaming
     }
 
     struct Shortcut: Codable, Sendable {
         var key: Int?
         var modifiers: Int?
-    }
-
-    struct GitHubChoices: Codable, Sendable {
-        var automatic: Bool
-        var minutes: Int
-        var showIssues: Bool
-        var showPulls: Bool
-        var showRuns: Bool
-        var collapsed: Bool
-        var button: Bool
-        var assignPulls: Bool
-        var assignIssues: Bool
-        var draft: Bool
-
-        @MainActor init(_ settings: GitHubSettings) {
-            automatic = settings.automatic
-            minutes = settings.minutes
-            showIssues = settings.showIssues
-            showPulls = settings.showPulls
-            showRuns = settings.showRuns
-            collapsed = settings.collapsed
-            button = settings.button
-            assignPulls = settings.assignPulls
-            assignIssues = settings.assignIssues
-            draft = settings.draft
-        }
-
-        @MainActor func apply(to settings: inout GitHubSettings) {
-            settings.automatic = automatic
-            settings.minutes = [5, 10, 15, 30, 60].contains(minutes) ? minutes : 5
-            settings.showIssues = showIssues
-            settings.showPulls = showPulls
-            settings.showRuns = showRuns
-            settings.collapsed = collapsed
-            settings.button = button
-            settings.assignPulls = assignPulls
-            settings.assignIssues = assignIssues
-            settings.draft = draft
-        }
     }
 
     var categories: Set<PreferenceCategory> {
@@ -124,7 +83,6 @@ struct PreferenceArchive: Codable, Sendable {
         if repositories != nil { result.insert(.repositories) }
         if monitoring != nil { result.insert(.monitoring) }
         if notifications != nil { result.insert(.notifications) }
-        if github != nil { result.insert(.github) }
         if commits != nil { result.insert(.commits) }
         if developerApps != nil { result.insert(.tools) }
         if keyboardShortcut != nil { result.insert(.shortcuts) }
@@ -138,7 +96,7 @@ struct PreferenceArchive: Codable, Sendable {
                 return nil
             }
             let endpoint = url.host?.lowercased() == "github.com" ? url.absoluteString.lowercased() : url.absoluteString
-            return GitHubID.digest(endpoint)
+            return SHA256.hash(data: Data(endpoint.utf8)).map { String(format: "%02x", $0) }.joined()
         })
     }
 

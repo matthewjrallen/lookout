@@ -10,7 +10,7 @@ Whether you have forgotten to commit a change, left commits unpushed or need to 
 
 [Releases](https://github.com/matthewjrallen/lookout/releases) · [Roadmap](#roadmap) · [Report a bug](https://github.com/matthewjrallen/lookout/issues/new) · [Request a feature](https://github.com/matthewjrallen/lookout/issues/new)
 
-> **Development status.** Version 0.7.0 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
+> **Development status.** Version 0.7.1 is in development. See [GitHub Releases](https://github.com/matthewjrallen/lookout/releases) for published pre-releases.
 
 ## Why Lookout?
 
@@ -32,13 +32,11 @@ Lookout is designed to solve that problem with a lightweight, always-available o
 - **Local-first design** — use installed Git and existing Git authentication; no Lookout account or telemetry.
 - **Automatic updates** — receive signed application updates through Sparkle from the first release.
 
-## GitHub in 0.6.0
+## Git Actions in 0.7.1
 
-Open **Settings → GitHub** to connect GitHub CLI or a fine-grained token. Use the connected-points button to browse monitored github.com repositories in one dashboard. Local checks, Git actions, the attention badge and other hosting providers work without an account.
+Click the branch-and-arrow button beside the Inspector to fetch, pull, push, publish a branch, compose a commit, stash changes or open the branch and stash managers. Unavailable actions stay visible. Click the current branch to search and switch branches. Click the repository name to expand the developer toolbar.
 
-The expanded repository toolbar opens its GitHub dashboard directly. Use the adjacent menu to jump to issues, pull requests, Actions, milestones or releases. The Issues page can generate one editable Codex prompt from all issues matching your chosen filters.
-
-The [GitHub guide](docs/GITHUB.md) covers connection, automatic refresh, issue and milestone editing, pull requests, Actions, releases, prompts and notifications.
+Lookout intentionally retired its GitHub API integration in 0.7.1. Repository monitoring uses installed Git. Browser shortcuts use sanitised remote URLs. The app no longer needs a hosting-provider account.
 
 ## Personalisation and organisation in 0.7.0
 
@@ -46,7 +44,7 @@ Use **More → Personalise Repository** or the paintbrush in the Repository Insp
 
 Use **Settings → Repositories → Manage Repositories** to define groups and Lookout tags, organise multiple selected repositories and reorder groups. A repository can be in one group and have several tags. Deleting a group moves its repositories to Ungrouped. Switch between Git Status, Custom Groups, Parent Folder, No Grouping and Monitored Folder. Sort by name, status, activity, modifications, file or commit counts, or use a custom order.
 
-The same interface supports Compact, Standard and Expanded layouts, with controls for icons, colours, branch names, tags, GitHub activity and group counts. Search matches names, paths, branches, groups, tags, recognised remotes and Git status. Combine Git status filters with a group and any or all of the selected tags.
+The same interface supports Compact, Standard and Expanded layouts, with controls for icons, colours, branch names, tags and group counts. Search matches names, paths, branches, groups, tags, recognised remotes and Git status. Combine Git status filters with a group and any or all of the selected tags.
 
 Use **Settings → Monitoring** or the Inspector to override a repository’s local fallback or Git fetch interval. Accessibility options for Git status appear in **Appearance**. **Import & Export** transfers selected preferences in a versioned JSON file with a matching preview and recovery snapshot. See the [preference transfer guide](docs/PREFERENCES.md).
 
@@ -98,7 +96,7 @@ Use a repository’s actions menu or the Repository Inspector to fetch, pull or 
 
 Operations continue if you close the popover. Open **Git Operation History** from the clock menu to revisit results or copy sanitised diagnostics. You can cancel queued repositories while active commands finish. A timed-out or interrupted command may have an uncertain outcome. Lookout refreshes the affected repository and its linked worktrees.
 
-**Settings → Git Operations** controls bulk and contextual shortcuts, additional confirmation for default branches, simultaneous fetches and history retention. The default is two concurrent fetches, one pull or push at a time, and the most recent 200 results for up to 30 days. Approval remains mandatory for every pull or push.
+**Settings → Git Operations** controls bulk actions, additional confirmation for default branches, simultaneous fetches and history retention. The default is two concurrent fetches, one pull or push at a time, and the most recent 200 results for up to 30 days. Approval remains mandatory for every pull or push.
 
 Lookout uses installed Git, existing credentials and SSH configuration. Complete any interactive authentication in your terminal. Git hooks and filters can run local code as part of the operation. Lookout skips ambiguous remotes, unsafe fetch mappings, missing upstreams and conflicting Git operations. Pull and bulk push also skip working trees with index flags that hide changes from Git status. Submodules qualify independently, and a parent pull can change a Git pointer while the child working tree stays on its previous commit. Review parent and child results before continuing when both are selected.
 
@@ -241,8 +239,9 @@ Lookout is developed in incremental milestones. Checkboxes track implemented and
 | [0.6.0](#060--github-integration) | GitHub integration |
 | [0.6.5](#065--commit-and-working-tree-management) | Commit and working tree management |
 | [0.7.0](#070--personalisation-and-organisation) | Personalisation and organisation |
-| [0.8.0](#080--repository-health-and-insights) | Repository health and insights |
-| [0.9.0](#090--developer-ecosystem-integration) | Developer ecosystem integration |
+| [0.7.1](#071--back-to-basics) | Back to basics |
+| [0.8.0](#080--performance-and-reliability) | Performance and reliability |
+| [0.9.0](#090--workflow-and-usability) | Workflow and usability |
 | [1.0.0](#100--stable-public-release) | Stable public release |
 
 ### 0.0.1 — Core application and automatic updates
@@ -375,7 +374,7 @@ Improve awareness of local and remote branch states.
 
 ### 0.6.0 — GitHub integration
 
-Bring GitHub project activity into Lookout while keeping core Git monitoring provider-independent.
+Historical milestone. Version 0.7.1 retired these features.
 
 - [x] Connect an existing GitHub CLI account and browse GitHub data independently of Git monitoring.
 - [x] Resolve upstream, custom and fork remotes, sharing data between worktrees.
@@ -387,17 +386,14 @@ Bring GitHub project activity into Lookout while keeping core Git monitoring pro
 - [x] Inspect workflow jobs, steps and bounded plain-text logs. Browse release notes and assets.
 - [x] Preview editable local Codex prompts for issues, selections, milestones and workflow failures.
 - [x] Use conditional requests, back off on rate limits and keep local Git available offline.
-- [ ] Verify live fine-grained token access and revocation against a private test repository.
-- [ ] Verify authorised live writes, fork publication and protected merges in disposable repositories.
-- [ ] Verify notification clicks from macOS Notification Centre through to the selected item.
 
 ### 0.6.5 — Commit and working tree management
 
-Open **Commit Changes…** from a repository’s expanded **More** menu. The same Inspector works from the menu bar and standalone window. Resize the file list, unified diff and commit editor. A partly staged file appears in both lists, with a separate diff for each side.
+Open **Commit Changes…** from a repository’s **Git Actions** menu. The same Inspector works from the menu bar and standalone window. Resize the file list, unified diff and commit editor. A partly staged file appears in both lists, with a separate diff for each side.
 
 Use the plus and minus controls or select multiple files with Shift or Command. **Stage All** previews the exact eligible paths, including untracked files. Ignored files stay out, and filenames that commonly hold secrets start unchecked. This filename check does not inspect contents. **Unstage All** changes the index and preserves the working tree. An unstaged move that Git reports as a deletion and a new file requires selecting both paths. A staged rename shows both paths in one row.
 
-Enter a summary and optional description. Drafts are scoped to the repository and branch and can be copied, cleared or restored. **Templates** offers Standard, Conventional Commits, recent messages and the repository’s configured Git template. GitHub issues can be inserted as non-closing references such as `Refs #22`. Local staging and commits work without GitHub.
+Enter a summary and optional description. Drafts are scoped to the repository and branch and can be copied, cleared or restored. **Templates** offers Standard, Conventional Commits, recent messages and the repository’s configured Git template.
 
 **Commit** shows the staged files, effective author and configured signing before it runs Git. It preserves the repository’s hooks and signing configuration. Hooks may change files or the index. Lookout reports a different committed tree and stops the combined push workflow. If a signer needs an interactive terminal, open the preferred terminal from the operation result. Detached HEAD, conflicts and in-progress merge, rebase, cherry-pick, revert or bisect states block ordinary commits. Initial commits are supported on an unborn branch.
 
@@ -428,27 +424,26 @@ Make the interface adaptable to different workflows.
 - [x] Compact and expanded display modes.
 - [x] Import and export preferences without exporting credentials.
 
-### 0.8.0 — Repository health and insights
+### 0.7.1 — Back to basics
 
-Offer a broader view of development activity without turning Lookout into a project management application.
+Retire the GitHub API client and consolidate repository commands in one native Git Actions menu.
 
-- [ ] Identify inactive repositories and reduce their check frequency where appropriate.
-- [ ] Show repository disk usage and highlight unusually large Git metadata directories.
-- [ ] Highlight repositories missing remotes or upstreams.
-- [ ] Show commit activity over time.
-- [ ] Track how long repositories have remained out of sync.
-- [ ] Repository health overview and exportable status reports.
+### 0.8.0 — Performance and reliability
 
-### 0.9.0 — Developer ecosystem integration
+- [ ] Measure and optimise memory, CPU and energy use.
+- [ ] Speed up startup, repository discovery and status updates.
+- [ ] Schedule local and remote checks around activity and reduce redundant Git subprocesses.
+- [ ] Improve sleep and wake behaviour and handling of offline and unavailable repositories.
+- [ ] Improve reliability for large repositories, working trees and repository collections.
+- [ ] Add lightweight monitoring diagnostics and comprehensive performance regression tests.
 
-Connect Lookout with other local tools and workflows.
+### 0.9.0 — Workflow and usability
 
-- [ ] Integrate with Dockyard to identify corresponding DDEV projects.
-- [ ] Deep links between the two applications where supported.
-- [ ] Custom URL scheme and command-line interface for status queries.
-- [ ] Apple Shortcuts integration.
-- [ ] Explicitly configured, user-initiated repository commands.
-- [ ] Advanced repository dashboard for large collections. Standalone window presentation was added in 0.4.0.
+- [ ] Improve keyboard navigation, configurable shortcuts, quick search and repository selection.
+- [ ] Customise the expanded toolbar and repository context menus.
+- [ ] Refine bulk Git operations, staging, commit composition, diff viewing and branch management.
+- [ ] Streamline access to favourites and provider-independent repository, branch and commit browser links.
+- [ ] Standardise native menus and reduce clutter and unnecessary interactions.
 
 ### 1.0.0 — Stable public release
 
@@ -523,7 +518,7 @@ See the official [Sparkle documentation](https://sparkle-project.org/documentati
 
 Lookout will not assume that every branch is called `main`, every remote is called `origin` or every repository is hosted on GitHub. It will use the configured upstream when available and distinguish missing upstreams from successful synchronisation. Git output should be parsed using machine-readable formats rather than human-oriented output. Commands should not be constructed by interpolating repository paths into shell strings.
 
-Background monitoring fetches into Lookout’s private references and preserves working files, the index and local branches. Explicit Git quick actions update ordinary tracking refs and require approval for a fast-forward pull or a non-force push. Credentials and sensitive remote URL components must not be written to logs or exported reports. Repository contents remain local except for normal communication with configured Git remotes, explicit user actions and optional provider integrations.
+Background monitoring fetches into Lookout’s private references and preserves working files, the index and local branches. Explicit Git quick actions update ordinary tracking refs and require approval for a fast-forward pull or a non-force push. Credentials and sensitive remote URL components must not be written to logs or exported reports. Repository contents remain local except for normal communication with configured Git remotes and explicit user actions.
 
 Build instructions will be added once the initial project structure and toolchain are established. The repository should maintain a `CHANGELOG.md` and an `AGENTS.md` describing recurring development, testing and release requirements.
 

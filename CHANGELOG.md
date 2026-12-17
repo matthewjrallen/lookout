@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.1 — Back to basics
+
+- Open the native Git Actions menu beside each repository’s Inspector to fetch, pull, push, publish, commit, stash or manage branches and stashes. Unavailable actions stay visible.
+- Lookout has retired the GitHub API dashboard, authentication, activity polling, issue and pull request tools, notifications and prompts. Git monitoring, remote browser links and Git credentials continue to work across providers.
+- Keep repository personalisation, appearance, shortcuts, commit drafts and local notifications when upgrading. Older preference archives remain importable.
+
 ## 0.7.0
 
 - Give unpublished branches, unconfigured upstreams, missing upstreams and repositories without remotes distinct Git status groups. Preserve overlapping working-tree warnings.

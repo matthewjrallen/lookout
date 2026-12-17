@@ -87,7 +87,6 @@ struct BranchManager: View {
                                     }
                                 }
                             }
-                            GitHubRepositoryActions(repository: repository)
                             if embedded { Button("Manage Branches…") { windows.show(.branches, repository) } }
                             if repository.offersPublish {
                                 Button("Publish Branch…") { windows.show(.review(.init(.publish)), repository) }.disabled(blocked)
@@ -152,9 +151,6 @@ struct BranchManager: View {
     }
 
     @ViewBuilder private func details(_ branch: BranchInfo, data: BranchSnapshot) -> some View {
-        if branch.local, let issue = windows.preferences.issue(for: repository, branch: branch.name) {
-            LocalIssueLink(issue: issue)
-        }
         Text(branch.label).font(.title3.bold())
         Text(branch.commit.subject)
         Text("\(branch.commit.shortHash) · \(branch.commit.author) · \(branch.commit.date.formatted())").font(.callout).foregroundStyle(.secondary)

@@ -4,7 +4,7 @@ These instructions apply to all work in this repository, including changes made 
 
 ## Project
 
-- Lookout is a native macOS menu bar utility for monitoring Git repositories.
+- Lookout is a lightweight native macOS Git companion for repository awareness, safe Git operations and developer tool navigation. Prioritise reliability and minimal background resource use. Keep project management and hosting-provider API clients outside the application.
 - Repository: https://github.com/matthewjrallen/lookout
 - Default branch: `main` (protected).
 - Bundle identifier: `com.matthewjrallen.lookout`.

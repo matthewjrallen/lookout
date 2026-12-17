@@ -17,14 +17,7 @@ struct PreferenceArchiveTests {
         let monitor = Monitor(preferences: preferences)
         let io = PreferenceArchiveIO(recoveryURL: fixture.appending(path: "recovery.json"))
         let apps = DeveloperApplications(defaults: defaults)
-        let notifications = NotificationService(monitor: monitor, preferences: preferences, delivery: GHDelivery(), defaults: defaults)
-        let github = GitHubStore(monitor: monitor, preferences: preferences, notifications: notifications,
-                                defaults: defaults, credentials: TestVault())
-        github.settings.enabled = true
-        github.settings.connected = true
-        github.settings.minutes = 30
-        github.settings.custom = "hidden test credential"
-        let transfer = PreferenceTransfer(preferences: preferences, monitor: monitor, applications: apps, github: github, io: io,
+        let transfer = PreferenceTransfer(preferences: preferences, monitor: monitor, applications: apps, io: io,
                                           iconLibrary: RepositoryIconLibrary(directory: fixture.appending(path: "icons")))
         defaults.set("hidden test credential", forKey: "git-token")
         defaults.set("hidden test credential", forKey: "commitDraft.secret")
@@ -33,7 +26,7 @@ struct PreferenceArchiveTests {
         preferences.appearance.darkTheme = .violetFrequency
         preferences.appearance.usesSeparateThemes = true
         preferences.repositoryDisplay.mode = .expanded
-        let exported = transfer.capture([.appearance, .display, .github])
+        let exported = transfer.capture([.appearance, .display])
         let bytes = try await io.encode(exported)
         let text = String(decoding: bytes, as: UTF8.self)
         #expect(!text.contains("hidden test credential"))
@@ -42,24 +35,18 @@ struct PreferenceArchiveTests {
         let path = fixture.appending(path: "export.json")
         try bytes.write(to: path)
         let parsed = try await io.read(path)
-        #expect(parsed.categories == [.appearance, .display, .github])
+        #expect(parsed.categories == [.appearance, .display])
 
         preferences.appearance = .init()
         preferences.repositoryDisplay.mode = .compact
-        github.settings.enabled = false
-        github.settings.connected = false
-        github.settings.minutes = 5
-        try await transfer.apply(parsed, categories: [.appearance, .github], mapping: [:], folders: [], replace: false)
+        try await transfer.apply(parsed, categories: [.appearance], mapping: [:], folders: [], replace: false)
         #expect(preferences.appearance.lightTheme == .emberCoast)
         #expect(preferences.appearance.darkTheme == .violetFrequency)
         #expect(preferences.repositoryDisplay.mode == .compact)
-        #expect(github.settings.minutes == 30)
-        #expect(!github.settings.enabled && !github.settings.connected)
         #expect(defaults.string(forKey: "git-token") == "hidden test credential")
         let recovery = try await io.recover()
-        try await transfer.apply(recovery, categories: [.appearance, .github], mapping: [:], folders: [], replace: true, recovery: true)
+        try await transfer.apply(recovery, categories: [.appearance], mapping: [:], folders: [], replace: true, recovery: true)
         #expect(preferences.appearance.family == .native)
-        #expect(github.settings.minutes == 5)
         #expect(defaults.string(forKey: "commitDraft.secret") == "hidden test credential")
     }
 
@@ -106,7 +93,7 @@ struct PreferenceArchiveTests {
         let preferences = Preferences(defaults: defaults)
         let monitor = Monitor(preferences: preferences)
         let transfer = PreferenceTransfer(preferences: preferences, monitor: monitor,
-                                          applications: DeveloperApplications(defaults: defaults), github: nil)
+                                          applications: DeveloperApplications(defaults: defaults))
         let repository = Repository(path: "/Projects/Field Notes")
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -133,5 +120,46 @@ struct PreferenceArchiveTests {
                          width: 735, height: 485, name: "manage-repositories", expected: "Manage Repositories")
         try await render(RepositorySymbolPicker { _ in }, width: 320, height: 310,
                          name: "repository-symbols", expected: "Web development")
+    }
+}
+
+extension PreferenceArchiveTests {
+    @Test func importsVersion070WithoutRestoringRetiredChoices() throws {
+        let json = """
+        {"schemaVersion":1,"lookoutVersion":"0.7.0","github":{"enabled":true,"minutes":5},
+         "display":{"preferences":{"mode":"Expanded","showsIcons":true,"showsColours":true,"showsBranches":true,
+         "showsTags":true,"showsGitHub":true,"keepsExpandedActions":true,"showsGroupCounts":true,
+         "showsGroupAttention":true,"remembersGroups":true,"favouritesFirst":false,"reversesSort":false},
+         "filters":{"status":"GitHub Repositories","tags":[],"matchesAllTags":false,
+         "additionalStatuses":["GitHub Repositories","Diverged"]},
+         "grouping":"By Status","sort":"Status Priority","visibility":"Show All","separateFavourites":true}}
+        """
+        let archive = try JSONDecoder().decode(PreferenceArchive.self, from: Data(json.utf8))
+        #expect(archive.categories == [.display])
+        #expect(archive.display?.preferences.mode == .expanded)
+        #expect(archive.display?.filters.status == .all)
+        #expect(archive.display?.filters.additionalStatuses == [.diverged])
+        let exported = try JSONEncoder().encode(archive)
+        #expect(!String(decoding: exported, as: UTF8.self).localizedCaseInsensitiveContains("github"))
+    }
+
+    @Test func migrationRetainsLocalNotificationsPreferencesAndDrafts() throws {
+        let suite = "LookoutMigration." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let removed = ["github.settings", "branchIssues", "issueBranchNaming", "github.history.fixture", "github.activity.fixture"]
+        for key in removed { defaults.set("old", forKey: key) }
+        defaults.set("Refs #13", forKey: "commitDraft.fixture")
+        let entry = NotificationHistoryEntry(date: Date(), kind: .incoming, title: "Incoming", detail: "Updates", submitted: true)
+        let data = try PropertyListEncoder().encode([entry])
+        let rows = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]])
+        let mixed = rows + [["kind": "github"]]
+        defaults.set(try PropertyListSerialization.data(fromPropertyList: mixed, format: .binary, options: 0), forKey: "notificationHistory")
+        for _ in 0..<2 { IntegrationMigration.removePreferences(from: defaults) }
+        #expect(removed.allSatisfy { defaults.object(forKey: $0) == nil })
+        #expect(defaults.string(forKey: "commitDraft.fixture") == "Refs #13")
+        let kept = try #require(defaults.data(forKey: "notificationHistory"))
+        #expect(try PropertyListDecoder().decode([NotificationHistoryEntry].self, from: kept) == [entry])
+        #expect(MacNotificationDelivery.destination(action: "inspect", category: "github", repositoryID: "old") == nil)
     }
 }
