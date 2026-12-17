@@ -41,6 +41,32 @@ struct InspectorWindowTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_NATIVE_TEST"] == "1"))
+    func reusesTheResizablePersonalisationWindowAndClosesItWithItsInspector() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let suite = "LookoutPersonalisationWindowTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removeObject(forKey: "NSWindow Frame " + suite)
+        }
+        let preferences = Preferences(defaults: defaults)
+        let windows = InspectorWindows(monitor: Monitor(preferences: preferences), preferences: preferences,
+                                       applications: DeveloperApplications(), frameName: suite)
+        let repository = Repository(path: "/tmp/personalisation-fixture/project")
+        let inspector = windows.present(repository)
+        defer { if inspector.isVisible { inspector.close() } }
+        windows.personalise(repository)
+        let editor = try #require(NSApp.windows.first { $0.isVisible && $0.title == "Personalise Repository" })
+        #expect(editor.styleMask.contains(.resizable))
+        editor.setContentSize(NSSize(width: 790, height: 650))
+        #expect(editor.contentRect(forFrameRect: editor.frame).width == 790)
+        windows.personalise(repository)
+        #expect(NSApp.windows.filter { $0.isVisible && $0.title == "Personalise Repository" } == [editor])
+        inspector.close()
+        #expect(!editor.isVisible)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOKOUT_NATIVE_TEST"] == "1"))
     func copiesLiteralValuesToAnIsolatedPasteboard() throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

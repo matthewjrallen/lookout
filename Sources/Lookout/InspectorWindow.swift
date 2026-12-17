@@ -14,6 +14,7 @@ enum LookoutClipboard {
 @MainActor
 final class InspectorWindows: NSObject, NSWindowDelegate {
     private var windows: [String: NSWindow] = [:]
+    private var appearanceWindows: [String: NSWindow] = [:]
     private let monitor: Monitor
     private let preferences: Preferences
     private let applications: DeveloperApplications
@@ -76,18 +77,29 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     }
 
     func personalise(_ repository: Repository) {
+        if let window = appearanceWindows[repository.path] {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         let parent = present(repository)
-        guard parent.attachedSheet == nil else { return }
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
-        sheet.contentViewController = NSHostingController(rootView: ThemedScene(preferences: preferences) {
-            RepositoryAppearanceEditor(repository: repository, preferences: preferences, close: { [weak self, weak parent, weak sheet] in
-                if let sheet {
-                    parent?.endSheet(sheet)
-                    if let self { parent?.title = self.preferences.displayName(for: repository) + " — Repository Inspector" }
-                }
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        let host = NSHostingController(rootView: ThemedScene(preferences: preferences) {
+            RepositoryAppearanceEditor(repository: repository, preferences: preferences, close: { [weak self, weak parent, weak window] in
+                if let self { parent?.title = self.preferences.displayName(for: repository) + " — Repository Inspector" }
+                window?.close()
             })
         })
-        parent.beginSheet(sheet)
+        host.sizingOptions = [.minSize, .preferredContentSize]
+        window.contentViewController = host
+        window.title = "Personalise Repository"
+        window.isReleasedWhenClosed = false
+        window.setAccessibilityIdentifier("repositoryAppearance")
+        window.setContentSize(NSSize(width: 575, height: 350))
+        window.center()
+        window.delegate = self
+        appearanceWindows[repository.path] = window
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func makeWindow(_ repository: Repository) -> NSWindow {
@@ -120,16 +132,23 @@ final class InspectorWindows: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) { saveFrame(notification) }
 
     func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow,
-              let key = windows.first(where: { $0.value === window })?.key else { return }
+        guard let window = notification.object as? NSWindow else { return }
+        if let key = appearanceWindows.first(where: { $0.value === window })?.key {
+            appearanceWindows.removeValue(forKey: key)
+            window.contentViewController = nil
+            return
+        }
+        guard let key = windows.first(where: { $0.value === window })?.key else { return }
         saveFrame(notification)
+        appearanceWindows[key]?.close()
         windows.removeValue(forKey: key)
         navigation.removeValue(forKey: key)
         window.contentViewController = nil
     }
 
     private func saveFrame(_ notification: Notification) {
-        (notification.object as? NSWindow)?.saveFrame(usingName: frameName)
+        guard let window = notification.object as? NSWindow, windows.values.contains(window) else { return }
+        window.saveFrame(usingName: frameName)
     }
 }
 
@@ -266,6 +285,7 @@ struct InspectorView: View {
                     HStack {
                         if preferences.repositoryDisplay.showsIcons {
                             RepositoryIdentityIcon(path: repository.path, appearance: preferences.personalisation(for: repository),
+                                                   websites: preferences.websites(for: repository),
                                                    size: 28, showsColour: preferences.repositoryDisplay.showsColours)
                         }
                         Text(preferences.displayName(for: repository)).font(.title2.weight(.semibold)).lineLimit(1)

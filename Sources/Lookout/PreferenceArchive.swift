@@ -134,6 +134,7 @@ struct PreferenceArchive: Codable, Sendable {
                   Self.digest(record.id) && record.remoteIdentities.count <= 24 && record.remoteIdentities.allSatisfy(Self.digest)
                       && record.appearance.name.utf8.count <= 600 && Self.validColour(record.appearance.colour)
                       && Self.validIcon(record.appearance.icon, images: icons ?? [:])
+                      && Self.validIconOrigin(record.appearance.iconOrigin)
                       && (record.appearance.tags?.count ?? 0) <= 1000
                       && (record.path == nil || Self.validPath(record.path ?? "")) && record.monitoring == record.monitoring.validated
                       && (record.manualPosition.map { (0...100_000).contains($0) } ?? true)
@@ -176,6 +177,13 @@ struct PreferenceArchive: Codable, Sendable {
     private static func validSymbol(_ value: String) -> Bool {
         value.range(of: #"^[a-z0-9.]{1,100}\z"#, options: .regularExpression) != nil
     }
+    private static func validIconOrigin(_ origin: RepositoryIconOrigin?) -> Bool {
+        guard let origin else { return true }
+        return (1...4096).contains(origin.width) && (1...4096).contains(origin.height)
+            && ["PNG", "JPEG", "WebP", "ICO", "ICNS"].contains(origin.format)
+            && !origin.location.isEmpty && origin.location.utf8.count <= 4096
+    }
+
     private static func validIcon(_ icon: RepositoryIcon, images: [String: Data]) -> Bool {
         switch icon {
         case .automatic: true
@@ -232,7 +240,10 @@ actor PreferenceArchiveIO {
             for index in items.indices {
                 guard case .image(let id) = items[index].appearance.icon, icons[id] == nil else { continue }
                 if let data = await library.imageData(id) { icons[id] = data }
-                else { items[index].appearance.icon = .automatic }
+                else {
+                    items[index].appearance.icon = .automatic
+                    items[index].appearance.iconOrigin = nil
+                }
             }
             archive.repositories = items
             archive.icons = icons
